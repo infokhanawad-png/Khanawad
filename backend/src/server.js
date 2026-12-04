@@ -1,6 +1,7 @@
-require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+
+const service = require('./service.mjs').default;
 
 const authRoutes = require('./routes/auth');
 const khanawalRoutes = require('./routes/khanawals');
@@ -10,7 +11,7 @@ const reviewRoutes = require('./routes/reviews');
 const adminRoutes = require('./routes/admin');
 
 const app = express();
-const PORT = process.env.PORT || 4000;
+const PORT = service.port();
 
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));

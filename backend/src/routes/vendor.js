@@ -1,4 +1,5 @@
 const express = require('express');
+const { or } = require('@prisma/orm-postgres/orm-client');
 const prisma = require('../lib/prisma');
 const { optionalAuth, requireRole, logAudit } = require('../middleware/auth');
 
@@ -50,11 +51,9 @@ function runAiEnrollmentCheck({ name, description, isNotHotelConfirmed, termsAcc
 }
 
 async function assertOwner(khanawalIdOrSlug, userId) {
-  const shop = await prisma.khanawal.findFirst({
-    where: {
-      OR: [{ id: khanawalIdOrSlug }, { slug: khanawalIdOrSlug }],
-    },
-  });
+  const shop = await prisma.orm.public.Khanawal
+    .where((k) => or(k.id.eq(khanawalIdOrSlug), k.slug.eq(khanawalIdOrSlug)))
+    .first();
   if (!shop) return { errorStatus: 404, error: 'Khanawal not found.' };
   if (shop.ownerId !== userId) {
     return { errorStatus: 403, error: 'Access denied. You can only manage your own Khanawal.' };
@@ -66,9 +65,9 @@ async function assertOwner(khanawalIdOrSlug, userId) {
 router.post('/enroll', optionalAuth, async (req, res) => {
   try {
     if (req.user?.role === 'VENDOR') {
-      const existingShop = await prisma.khanawal.findFirst({
-        where: { ownerId: req.user.id },
-      });
+      const existingShop = await prisma.orm.public.Khanawal
+        .where({ ownerId: req.user.id })
+        .first();
       if (existingShop) {
         return res.status(409).json({
           error: `Your account already owns "${existingShop.name}". One vendor account manages one Khanawal shop.`,
@@ -153,8 +152,8 @@ router.post('/enroll', optionalAuth, async (req, res) => {
             },
           ];
 
-    const khanawal = await prisma.khanawal.create({
-      data: {
+    const khanawal = await prisma.transaction(async (tx) => {
+      const created = await tx.orm.public.Khanawal.create({
         slug,
         name: String(name).trim(),
         ownerId: req.user?.role === 'VENDOR' ? req.user.id : null,
@@ -189,9 +188,11 @@ router.post('/enroll', optionalAuth, async (req, res) => {
         feeAmount,
         feeStatus: 'UNPAID',
         adminTagsJson: JSON.stringify(['New Enrollment']),
-        menuItems: { create: parsedMenu },
-      },
-      include: { menuItems: true },
+      });
+      for (const item of parsedMenu) {
+        await tx.orm.public.MenuItem.create({ ...item, khanawalId: created.id });
+      }
+      return tx.orm.public.Khanawal.include('menuItems').first({ id: created.id });
     });
 
     await logAudit({
@@ -213,11 +214,11 @@ router.post('/enroll', optionalAuth, async (req, res) => {
 router.get('/dashboard', requireRole('VENDOR'), async (req, res) => {
   try {
     const { khanawalId } = req.query;
-    const myKhanawals = await prisma.khanawal.findMany({
-      where: { ownerId: req.user.id },
-      select: { id: true, slug: true, name: true, city: true, status: true },
-      orderBy: { createdAt: 'asc' },
-    });
+    const myKhanawals = await prisma.orm.public.Khanawal
+      .select('id', 'slug', 'name', 'city', 'status')
+      .where({ ownerId: req.user.id })
+      .orderBy((k) => k.createdAt.asc())
+      .all();
 
     if (myKhanawals.length === 0) {
       return res.json({ khanawals: [], activeKhanawal: null, orders: [] });
@@ -228,23 +229,18 @@ router.get('/dashboard', requireRole('VENDOR'), async (req, res) => {
       : null;
 
     const targetId = requested ? requested.id : myKhanawals[0].id;
-    const target = await prisma.khanawal.findUnique({
-      where: { id: targetId },
-      include: {
-        menuItems: true,
-        reviews: { orderBy: { createdAt: 'desc' } },
-        adCampaigns: { orderBy: { createdAt: 'desc' } },
-      },
-    });
+    const target = await prisma.orm.public.Khanawal
+      .include('menuItems')
+      .include('reviews', (r) => r.orderBy((x) => x.createdAt.desc()))
+      .include('adCampaigns', (a) => a.orderBy((x) => x.createdAt.desc()))
+      .first({ id: targetId });
 
-    const orders = await prisma.order.findMany({
-      where: { khanawalId: target.id },
-      include: {
-        items: true,
-        customer: { select: { name: true, phone: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+    const orders = await prisma.orm.public.Order
+      .where({ khanawalId: target.id })
+      .include('items')
+      .include('customer', (c) => c.select('name', 'phone'))
+      .orderBy((o) => o.createdAt.desc())
+      .all();
 
     res.json({ khanawals: myKhanawals, activeKhanawal: target, orders });
   } catch (err) {
@@ -293,36 +289,34 @@ router.patch('/listing/:id', requireRole('VENDOR'), async (req, res) => {
         ? Math.max(1, Math.round(Number(travelTimeMin)))
         : undefined;
 
-    const updated = await prisma.khanawal.update({
-      where: { id: check.shop.id },
-      data: {
-        ...(name !== undefined && String(name).trim() ? { name: String(name).trim() } : {}),
-        ...(description !== undefined ? { description } : {}),
-        ...(city !== undefined && String(city).trim() ? { city: String(city).trim() } : {}),
-        ...(area !== undefined ? { area } : {}),
-        ...(address !== undefined ? { address } : {}),
-        ...(phone !== undefined ? { phone } : {}),
-        ...(googleMapsUrl !== undefined ? { googleMapsUrl } : {}),
-        ...(licenseNumber !== undefined ? { licenseNumber } : {}),
-        ...(foodSafetyDocName !== undefined ? { foodSafetyDocName } : {}),
-        ...(foodSafetyDocUrl !== undefined ? { foodSafetyDocUrl } : {}),
-        ...(badgeTag !== undefined && String(badgeTag).trim() ? { badgeTag: String(badgeTag).trim() } : {}),
-        ...(kind !== undefined ? { kind, typeLabel } : {}),
-        ...(hours !== undefined ? { hours } : {}),
-        ...(todaysSpecial !== undefined ? { todaysSpecial } : {}),
-        ...(priceRange !== undefined ? { priceRange } : {}),
-        ...(parsedDistance !== undefined ? { distanceKm: parsedDistance } : {}),
-        ...(parsedTravelTime !== undefined ? { travelTimeMin: parsedTravelTime } : {}),
-        ...(coverImage !== undefined && String(coverImage).trim() ? { coverImage: String(coverImage).trim() } : {}),
-        ...(Array.isArray(photos) ? { photosJson: JSON.stringify(photos.filter(Boolean)) } : {}),
-        ...(isCallOrderEnabled !== undefined ? { isCallOrderEnabled: Boolean(isCallOrderEnabled) } : {}),
-      },
-      include: {
-        menuItems: true,
-        reviews: { orderBy: { createdAt: 'desc' } },
-        adCampaigns: { orderBy: { createdAt: 'desc' } },
-      },
+    await prisma.orm.public.Khanawal.where({ id: check.shop.id }).update({
+      ...(name !== undefined && String(name).trim() ? { name: String(name).trim() } : {}),
+      ...(description !== undefined ? { description } : {}),
+      ...(city !== undefined && String(city).trim() ? { city: String(city).trim() } : {}),
+      ...(area !== undefined ? { area } : {}),
+      ...(address !== undefined ? { address } : {}),
+      ...(phone !== undefined ? { phone } : {}),
+      ...(googleMapsUrl !== undefined ? { googleMapsUrl } : {}),
+      ...(licenseNumber !== undefined ? { licenseNumber } : {}),
+      ...(foodSafetyDocName !== undefined ? { foodSafetyDocName } : {}),
+      ...(foodSafetyDocUrl !== undefined ? { foodSafetyDocUrl } : {}),
+      ...(badgeTag !== undefined && String(badgeTag).trim() ? { badgeTag: String(badgeTag).trim() } : {}),
+      ...(kind !== undefined ? { kind, typeLabel } : {}),
+      ...(hours !== undefined ? { hours } : {}),
+      ...(todaysSpecial !== undefined ? { todaysSpecial } : {}),
+      ...(priceRange !== undefined ? { priceRange } : {}),
+      ...(parsedDistance !== undefined ? { distanceKm: parsedDistance } : {}),
+      ...(parsedTravelTime !== undefined ? { travelTimeMin: parsedTravelTime } : {}),
+      ...(coverImage !== undefined && String(coverImage).trim() ? { coverImage: String(coverImage).trim() } : {}),
+      ...(Array.isArray(photos) ? { photosJson: JSON.stringify(photos.filter(Boolean)) } : {}),
+      ...(isCallOrderEnabled !== undefined ? { isCallOrderEnabled: Boolean(isCallOrderEnabled) } : {}),
     });
+
+    const updated = await prisma.orm.public.Khanawal
+      .include('menuItems')
+      .include('reviews', (r) => r.orderBy((x) => x.createdAt.desc()))
+      .include('adCampaigns', (a) => a.orderBy((x) => x.createdAt.desc()))
+      .first({ id: check.shop.id });
 
     await logAudit({
       actorId: req.user.id,
@@ -342,26 +336,22 @@ router.patch('/listing/:id', requireRole('VENDOR'), async (req, res) => {
 // PATCH /api/vendor/menu/:menuItemId -> Edit dish details or toggle availability (owner only)
 router.patch('/menu/:menuItemId', requireRole('VENDOR'), async (req, res) => {
   try {
-    const existing = await prisma.menuItem.findUnique({
-      where: { id: req.params.menuItemId },
-      include: { khanawal: true },
-    });
+    const existing = await prisma.orm.public.MenuItem
+      .include('khanawal')
+      .first({ id: req.params.menuItemId });
     if (!existing) return res.status(404).json({ error: 'Menu item not found.' });
     if (existing.khanawal.ownerId !== req.user.id) {
       return res.status(403).json({ error: 'Access denied. You can only edit your own menu.' });
     }
 
     const { name, price, category, imageUrl, isAvailable, isSpecial } = req.body;
-    const item = await prisma.menuItem.update({
-      where: { id: existing.id },
-      data: {
-        ...(name !== undefined && String(name).trim() ? { name: String(name).trim() } : {}),
-        ...(price !== undefined ? { price: parseInt(price, 10) } : {}),
-        ...(category !== undefined ? { category } : {}),
-        ...(imageUrl !== undefined && String(imageUrl).trim() ? { imageUrl: String(imageUrl).trim() } : {}),
-        ...(isAvailable !== undefined ? { isAvailable: Boolean(isAvailable) } : {}),
-        ...(isSpecial !== undefined ? { isSpecial: Boolean(isSpecial) } : {}),
-      },
+    const item = await prisma.orm.public.MenuItem.where({ id: existing.id }).update({
+      ...(name !== undefined && String(name).trim() ? { name: String(name).trim() } : {}),
+      ...(price !== undefined ? { price: parseInt(price, 10) } : {}),
+      ...(category !== undefined ? { category } : {}),
+      ...(imageUrl !== undefined && String(imageUrl).trim() ? { imageUrl: String(imageUrl).trim() } : {}),
+      ...(isAvailable !== undefined ? { isAvailable: Boolean(isAvailable) } : {}),
+      ...(isSpecial !== undefined ? { isSpecial: Boolean(isSpecial) } : {}),
     });
     res.json({ menuItem: item });
   } catch (err) {
@@ -372,15 +362,14 @@ router.patch('/menu/:menuItemId', requireRole('VENDOR'), async (req, res) => {
 // DELETE /api/vendor/menu/:menuItemId -> Remove dish (owner only)
 router.delete('/menu/:menuItemId', requireRole('VENDOR'), async (req, res) => {
   try {
-    const existing = await prisma.menuItem.findUnique({
-      where: { id: req.params.menuItemId },
-      include: { khanawal: true },
-    });
+    const existing = await prisma.orm.public.MenuItem
+      .include('khanawal')
+      .first({ id: req.params.menuItemId });
     if (!existing) return res.status(404).json({ error: 'Menu item not found.' });
     if (existing.khanawal.ownerId !== req.user.id) {
       return res.status(403).json({ error: 'Access denied.' });
     }
-    await prisma.menuItem.delete({ where: { id: existing.id } });
+    await prisma.orm.public.MenuItem.where({ id: existing.id }).delete();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -395,17 +384,15 @@ router.post('/menu/:khanawalId', requireRole('VENDOR'), async (req, res) => {
 
     const { name, price, category = 'Thali', imageUrl, isSpecial = false } = req.body;
     if (!name || !price) return res.status(400).json({ error: 'Dish name and price are required.' });
-    const item = await prisma.menuItem.create({
-      data: {
-        khanawalId: check.shop.id,
-        name: String(name).trim(),
-        price: parseInt(price, 10) || 120,
-        category,
-        isSpecial: Boolean(isSpecial),
-        imageUrl:
-          imageUrl ||
-          'https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=700&q=80',
-      },
+    const item = await prisma.orm.public.MenuItem.create({
+      khanawalId: check.shop.id,
+      name: String(name).trim(),
+      price: parseInt(price, 10) || 120,
+      category,
+      isSpecial: Boolean(isSpecial),
+      imageUrl:
+        imageUrl ||
+        'https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=700&q=80',
     });
     res.status(201).json({ menuItem: item });
   } catch (err) {
@@ -417,10 +404,9 @@ router.post('/menu/:khanawalId', requireRole('VENDOR'), async (req, res) => {
 router.post('/orders/:orderId/decision', requireRole('VENDOR'), async (req, res) => {
   try {
     const { decision } = req.body; // ACCEPT | REJECT | EXPIRE
-    const order = await prisma.order.findUnique({
-      where: { id: req.params.orderId },
-      include: { khanawal: true },
-    });
+    const order = await prisma.orm.public.Order
+      .include('khanawal')
+      .first({ id: req.params.orderId });
     if (!order) return res.status(404).json({ error: 'Order not found.' });
     if (order.khanawal.ownerId !== req.user.id) {
       return res.status(403).json({ error: 'Access denied.' });
@@ -433,14 +419,15 @@ router.post('/orders/:orderId/decision', requireRole('VENDOR'), async (req, res)
     if (decision === 'ACCEPT') nextStatus = 'ACCEPTED';
     if (decision === 'EXPIRE') nextStatus = 'EXPIRED';
 
-    const updated = await prisma.order.update({
-      where: { id: order.id },
-      data: {
-        status: nextStatus,
-        ...(nextStatus === 'ACCEPTED' ? { acceptedAt: new Date() } : {}),
-      },
-      include: { items: true, customer: { select: { name: true, phone: true } } },
+    await prisma.orm.public.Order.where({ id: order.id }).update({
+      status: nextStatus,
+      ...(nextStatus === 'ACCEPTED' ? { acceptedAt: new Date() } : {}),
     });
+
+    const updated = await prisma.orm.public.Order
+      .include('items')
+      .include('customer', (c) => c.select('name', 'phone'))
+      .first({ id: order.id });
 
     await logAudit({
       actorId: req.user.id,
@@ -465,10 +452,9 @@ router.post('/orders/:orderId/stage', requireRole('VENDOR'), async (req, res) =>
     if (!allowed.includes(stage)) {
       return res.status(400).json({ error: 'Invalid stage. Use PREPARING, READY, or SERVED.' });
     }
-    const order = await prisma.order.findUnique({
-      where: { id: req.params.orderId },
-      include: { khanawal: true },
-    });
+    const order = await prisma.orm.public.Order
+      .include('khanawal')
+      .first({ id: req.params.orderId });
     if (!order) return res.status(404).json({ error: 'Order not found.' });
     if (order.khanawal.ownerId !== req.user.id) {
       return res.status(403).json({ error: 'Access denied.' });
@@ -484,11 +470,15 @@ router.post('/orders/:orderId/stage', requireRole('VENDOR'), async (req, res) =>
         ? { readyAt: new Date() }
         : { servedAt: new Date() };
 
-    const updated = await prisma.order.update({
-      where: { id: order.id },
-      data: { status: stage, ...timestampField },
-      include: { items: true, customer: { select: { name: true, phone: true } } },
+    await prisma.orm.public.Order.where({ id: order.id }).update({
+      status: stage,
+      ...timestampField,
     });
+
+    const updated = await prisma.orm.public.Order
+      .include('items')
+      .include('customer', (c) => c.select('name', 'phone'))
+      .first({ id: order.id });
 
     await logAudit({
       actorId: req.user.id,
@@ -512,14 +502,11 @@ router.post('/fee/:khanawalId', requireRole('VENDOR'), async (req, res) => {
     if (check.error) return res.status(check.errorStatus).json({ error: check.error });
 
     const { billingCycle = 'MONTHLY' } = req.body;
-    const khanawal = await prisma.khanawal.update({
-      where: { id: check.shop.id },
-      data: {
-        feeStatus: 'PAID_CONFIRMED',
-        status: 'LIVE',
-        planBillingCycle: billingCycle,
-        renewalDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-      },
+    const khanawal = await prisma.orm.public.Khanawal.where({ id: check.shop.id }).update({
+      feeStatus: 'PAID_CONFIRMED',
+      status: 'LIVE',
+      planBillingCycle: billingCycle,
+      renewalDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
     });
     await logAudit({
       actorId: req.user.id,
@@ -546,15 +533,13 @@ router.post('/ads/:khanawalId', requireRole('VENDOR'), async (req, res) => {
       return res.status(400).json({ error: 'Advertisement headline is required.' });
     }
 
-    const ad = await prisma.adCampaign.create({
-      data: {
-        khanawalId: check.shop.id,
-        headline: String(headline).trim(),
-        subtext: String(subtext || `${check.shop.area} · Dine-in & Advance Arrival`).trim(),
-        planType,
-        city: check.shop.city,
-        isActive: true,
-      },
+    const ad = await prisma.orm.public.AdCampaign.create({
+      khanawalId: check.shop.id,
+      headline: String(headline).trim(),
+      subtext: String(subtext || `${check.shop.area} · Dine-in & Advance Arrival`).trim(),
+      planType,
+      city: check.shop.city,
+      isActive: true,
     });
     res.status(201).json({ ad });
   } catch (err) {
@@ -565,24 +550,20 @@ router.post('/ads/:khanawalId', requireRole('VENDOR'), async (req, res) => {
 // PATCH /api/vendor/ads/:adId -> Edit or toggle advertisement
 router.patch('/ads/:adId', requireRole('VENDOR'), async (req, res) => {
   try {
-    const existing = await prisma.adCampaign.findUnique({
-      where: { id: req.params.adId },
-      include: { khanawal: true },
-    });
+    const existing = await prisma.orm.public.AdCampaign
+      .include('khanawal')
+      .first({ id: req.params.adId });
     if (!existing) return res.status(404).json({ error: 'Ad campaign not found.' });
     if (existing.khanawal.ownerId !== req.user.id) {
       return res.status(403).json({ error: 'Access denied.' });
     }
 
     const { headline, subtext, planType, isActive } = req.body;
-    const ad = await prisma.adCampaign.update({
-      where: { id: existing.id },
-      data: {
-        ...(headline !== undefined && String(headline).trim() ? { headline: String(headline).trim() } : {}),
-        ...(subtext !== undefined ? { subtext } : {}),
-        ...(planType !== undefined ? { planType } : {}),
-        ...(isActive !== undefined ? { isActive: Boolean(isActive) } : {}),
-      },
+    const ad = await prisma.orm.public.AdCampaign.where({ id: existing.id }).update({
+      ...(headline !== undefined && String(headline).trim() ? { headline: String(headline).trim() } : {}),
+      ...(subtext !== undefined ? { subtext } : {}),
+      ...(planType !== undefined ? { planType } : {}),
+      ...(isActive !== undefined ? { isActive: Boolean(isActive) } : {}),
     });
     res.json({ ad });
   } catch (err) {
@@ -593,15 +574,14 @@ router.patch('/ads/:adId', requireRole('VENDOR'), async (req, res) => {
 // DELETE /api/vendor/ads/:adId -> Delete advertisement
 router.delete('/ads/:adId', requireRole('VENDOR'), async (req, res) => {
   try {
-    const existing = await prisma.adCampaign.findUnique({
-      where: { id: req.params.adId },
-      include: { khanawal: true },
-    });
+    const existing = await prisma.orm.public.AdCampaign
+      .include('khanawal')
+      .first({ id: req.params.adId });
     if (!existing) return res.status(404).json({ error: 'Ad campaign not found.' });
     if (existing.khanawal.ownerId !== req.user.id) {
       return res.status(403).json({ error: 'Access denied.' });
     }
-    await prisma.adCampaign.delete({ where: { id: existing.id } });
+    await prisma.orm.public.AdCampaign.where({ id: existing.id }).delete();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });

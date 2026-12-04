@@ -1,4 +1,5 @@
 const express = require('express');
+const { or } = require('@prisma/orm-postgres/orm-client');
 const prisma = require('../lib/prisma');
 const {
   hashPassword,
@@ -92,29 +93,26 @@ router.post('/register', async (req, res) => {
       }
     }
 
-    const existing = await prisma.user.findFirst({
-      where: {
-        OR: [
-          { phone: cleanPhone },
-          ...(cleanEmail ? [{ email: cleanEmail }] : []),
-        ],
-      },
-    });
+    const existing = await prisma.orm.public.User
+      .where((u) =>
+        cleanEmail
+          ? or(u.phone.eq(cleanPhone), u.email.eq(cleanEmail))
+          : u.phone.eq(cleanPhone)
+      )
+      .first();
     if (existing) {
       return res.status(409).json({ error: 'An account with this phone or email already exists. Please log in.' });
     }
 
-    const user = await prisma.user.create({
-      data: {
-        name: String(name).trim(),
-        phone: cleanPhone,
-        email: cleanEmail,
-        passwordHash: hashPassword(password),
-        dob: dob || null,
-        city: String(city).trim(),
-        role,
-        preferredLang,
-      },
+    const user = await prisma.orm.public.User.create({
+      name: String(name).trim(),
+      phone: cleanPhone,
+      email: cleanEmail,
+      passwordHash: hashPassword(password),
+      dob: dob || null,
+      city: String(city).trim(),
+      role,
+      preferredLang,
     });
 
     let createdKhanawal = null;
@@ -132,8 +130,8 @@ router.post('/register', async (req, res) => {
         combinedCheck.includes(w)
       );
 
-      createdKhanawal = await prisma.khanawal.create({
-        data: {
+      createdKhanawal = await prisma.transaction(async (tx) => {
+        const khanawal = await tx.orm.public.Khanawal.create({
           slug,
           name: String(businessName).trim(),
           ownerId: user.id,
@@ -165,18 +163,16 @@ router.post('/register', async (req, res) => {
           aiCheckNotes: hasBlocked
             ? 'AI Policy Flag: Name contains hotel/commercial keyword. Admin review required.'
             : 'Food safety document & homely kitchen declaration received. Awaiting Admin approval.',
-          menuItems: {
-            create: [
-              {
-                name: 'Daily Homely Thali',
-                price: 130,
-                imageUrl: '/images/thali-hero.jpg',
-                category: 'Thali',
-                isSpecial: true,
-              },
-            ],
-          },
-        },
+        });
+        await tx.orm.public.MenuItem.create({
+          khanawalId: khanawal.id,
+          name: 'Daily Homely Thali',
+          price: 130,
+          imageUrl: '/images/thali-hero.jpg',
+          category: 'Thali',
+          isSpecial: true,
+        });
+        return tx.orm.public.Khanawal.include('menuItems').first({ id: khanawal.id });
       });
     }
 
@@ -229,11 +225,9 @@ router.post('/login', async (req, res) => {
     const asPhone = normalizePhone(raw);
     const asEmail = raw.toLowerCase();
 
-    const user = await prisma.user.findFirst({
-      where: {
-        OR: [{ phone: asPhone }, { email: asEmail }],
-      },
-    });
+    const user = await prisma.orm.public.User
+      .where((u) => or(u.phone.eq(asPhone), u.email.eq(asEmail)))
+      .first();
 
     if (!user || !verifyPassword(password, user.passwordHash)) {
       return res.status(401).json({ error: 'Invalid mobile/email or password.' });
@@ -247,10 +241,10 @@ router.post('/login', async (req, res) => {
 
     // Enforce Admin Approval Gate for Vendors
     if (user.role === 'VENDOR') {
-      const shop = await prisma.khanawal.findFirst({
-        where: { ownerId: user.id },
-        orderBy: { createdAt: 'desc' },
-      });
+      const shop = await prisma.orm.public.Khanawal
+        .where({ ownerId: user.id })
+        .orderBy((k) => k.createdAt.desc())
+        .first();
       if (!shop || shop.status === 'PENDING_REVIEW') {
         return res.status(403).json({
           error:

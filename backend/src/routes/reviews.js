@@ -25,36 +25,31 @@ router.post('/', optionalAuth, async (req, res) => {
     const sentimentMap = { BAD: 2, GOOD: 4, VERY_GOOD: 5 };
     const finalRating = parseInt(rating, 10) || sentimentMap[emojiSentiment] || 5;
 
-    const review = await prisma.review.create({
-      data: {
-        khanawalId,
-        customerId: req.user?.id || null,
-        orderId: orderId || null,
-        authorName: req.user?.name || authorName,
-        emojiSentiment,
-        rating: Math.min(5, Math.max(1, finalRating)),
-        comment: String(comment).trim(),
-        tagsJson: JSON.stringify(Array.isArray(tags) ? tags : []),
-        videoUrl: videoUrl ? String(videoUrl).trim() : null,
-        isVerifiedDineIn: Boolean(orderId || req.user),
-        moderationStatus: 'APPROVED',
-      },
+    const review = await prisma.orm.public.Review.create({
+      khanawalId,
+      customerId: req.user?.id || null,
+      orderId: orderId || null,
+      authorName: req.user?.name || authorName,
+      emojiSentiment,
+      rating: Math.min(5, Math.max(1, finalRating)),
+      comment: String(comment).trim(),
+      tagsJson: JSON.stringify(Array.isArray(tags) ? tags : []),
+      videoUrl: videoUrl ? String(videoUrl).trim() : null,
+      isVerifiedDineIn: Boolean(orderId || req.user),
+      moderationStatus: 'APPROVED',
     });
 
     // Recalculate Khanawal average rating
-    const approvedReviews = await prisma.review.findMany({
-      where: { khanawalId, moderationStatus: 'APPROVED' },
-      select: { rating: true },
-    });
+    const approvedReviews = await prisma.orm.public.Review
+      .select('rating')
+      .where({ khanawalId, moderationStatus: 'APPROVED' })
+      .all();
     if (approvedReviews.length > 0) {
       const avg =
         approvedReviews.reduce((sum, r) => sum + r.rating, 0) / approvedReviews.length;
-      await prisma.khanawal.update({
-        where: { id: khanawalId },
-        data: {
-          rating: Math.round(avg * 10) / 10,
-          reviewCount: approvedReviews.length,
-        },
+      await prisma.orm.public.Khanawal.where({ id: khanawalId }).update({
+        rating: Math.round(avg * 10) / 10,
+        reviewCount: approvedReviews.length,
       });
     }
 

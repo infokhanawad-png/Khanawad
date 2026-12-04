@@ -1,4 +1,5 @@
 const express = require('express');
+const { or } = require('@prisma/orm-postgres/orm-client');
 const prisma = require('../lib/prisma');
 const { requireAuth, logAudit } = require('../middleware/auth');
 
@@ -19,10 +20,10 @@ router.post('/', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'Khanawal, arrival window, and at least one menu item are required.' });
     }
 
-    const khanawal = await prisma.khanawal.findFirst({
-      where: { OR: [{ id: khanawalId }, { slug: khanawalId }] },
-      include: { menuItems: true },
-    });
+    const khanawal = await prisma.orm.public.Khanawal
+      .where((k) => or(k.id.eq(khanawalId), k.slug.eq(khanawalId)))
+      .include('menuItems')
+      .first();
 
     if (!khanawal || khanawal.status !== 'LIVE') {
       return res.status(404).json({ error: 'This Khanawal is not currently accepting orders.' });
@@ -52,8 +53,8 @@ router.post('/', requireAuth, async (req, res) => {
     const orderCode = `KHW-${Math.floor(1000 + Math.random() * 9000)}`;
     const expiresAt = new Date(Date.now() + 12 * 60 * 1000); // 12 min vendor response window
 
-    const order = await prisma.order.create({
-      data: {
+    const created = await prisma.transaction(async (tx) => {
+      const order = await tx.orm.public.Order.create({
         orderCode,
         customerId: req.user.id,
         khanawalId: khanawal.id,
@@ -64,13 +65,17 @@ router.post('/', requireAuth, async (req, res) => {
         totalAmount,
         paymentStatus: 'UNPAID',
         expiresAt,
-        items: { create: normalizedItems },
-      },
-      include: {
-        items: true,
-        khanawal: { select: { id: true, slug: true, name: true, area: true, address: true, phone: true, googleMapsUrl: true } },
-      },
+      });
+      for (const item of normalizedItems) {
+        await tx.orm.public.OrderItem.create({ ...item, orderId: order.id });
+      }
+      return order;
     });
+
+    const order = await prisma.orm.public.Order
+      .include('items')
+      .include('khanawal', (k) => k.select('id', 'slug', 'name', 'area', 'address', 'phone', 'googleMapsUrl'))
+      .first({ id: created.id });
 
     await logAudit({
       actorId: req.user.id,
@@ -90,15 +95,13 @@ router.post('/', requireAuth, async (req, res) => {
 // GET /api/orders/mine
 router.get('/mine', requireAuth, async (req, res) => {
   try {
-    const orders = await prisma.order.findMany({
-      where: { customerId: req.user.id },
-      include: {
-        items: true,
-        khanawal: { select: { id: true, slug: true, name: true, area: true, address: true, phone: true, googleMapsUrl: true } },
-        reviews: true,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+    const orders = await prisma.orm.public.Order
+      .where({ customerId: req.user.id })
+      .include('items')
+      .include('khanawal', (k) => k.select('id', 'slug', 'name', 'area', 'address', 'phone', 'googleMapsUrl'))
+      .include('reviews')
+      .orderBy((o) => o.createdAt.desc())
+      .all();
     res.json({ orders });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -108,14 +111,11 @@ router.get('/mine', requireAuth, async (req, res) => {
 // GET /api/orders/:id
 router.get('/:id', requireAuth, async (req, res) => {
   try {
-    const order = await prisma.order.findUnique({
-      where: { id: req.params.id },
-      include: {
-        items: true,
-        khanawal: true,
-        reviews: true,
-      },
-    });
+    const order = await prisma.orm.public.Order
+      .include('items')
+      .include('khanawal')
+      .include('reviews')
+      .first({ id: req.params.id });
     if (!order) return res.status(404).json({ error: 'Order not found.' });
     res.json({ order });
   } catch (err) {
@@ -126,26 +126,24 @@ router.get('/:id', requireAuth, async (req, res) => {
 // POST /api/orders/:id/pay -> Only allowed when ACCEPTED
 router.post('/:id/pay', requireAuth, async (req, res) => {
   try {
-    const order = await prisma.order.findUnique({ where: { id: req.params.id } });
+    const order = await prisma.orm.public.Order.first({ id: req.params.id });
     if (!order) return res.status(404).json({ error: 'Order not found.' });
     if (order.status !== 'ACCEPTED') {
       return res.status(400).json({ error: `Payment is only allowed after vendor acceptance (current status: ${order.status}).` });
     }
 
     const paymentRef = `UPI-KHW-${Math.floor(10000 + Math.random() * 90000)}`;
-    const updated = await prisma.order.update({
-      where: { id: order.id },
-      data: {
-        status: 'PAID',
-        paymentStatus: 'PAID',
-        paymentRef,
-        paidAt: new Date(),
-      },
-      include: {
-        items: true,
-        khanawal: { select: { id: true, slug: true, name: true, area: true, address: true, phone: true, googleMapsUrl: true } },
-      },
+    await prisma.orm.public.Order.where({ id: order.id }).update({
+      status: 'PAID',
+      paymentStatus: 'PAID',
+      paymentRef,
+      paidAt: new Date(),
     });
+
+    const updated = await prisma.orm.public.Order
+      .include('items')
+      .include('khanawal', (k) => k.select('id', 'slug', 'name', 'area', 'address', 'phone', 'googleMapsUrl'))
+      .first({ id: order.id });
 
     await logAudit({
       actorId: req.user.id,
