@@ -1,4 +1,5 @@
 const express = require('express');
+const { or } = require('@prisma/orm-postgres/orm-client');
 const prisma = require('../lib/prisma');
 const { optionalAuth } = require('../middleware/auth');
 
@@ -21,17 +22,13 @@ router.get('/', optionalAuth, async (req, res) => {
     }
 
     const maxDist = parseFloat(maxDistance) || 15;
-    let items = await prisma.khanawal.findMany({
-      where,
-      include: {
-        menuItems: { where: { isAvailable: true } },
-        reviews: {
-          where: { moderationStatus: 'APPROVED' },
-          orderBy: { createdAt: 'desc' },
-          take: 5,
-        },
-      },
-    });
+    let items = await prisma.orm.public.Khanawal
+      .where(where)
+      .include('menuItems', (m) => m.where({ isAvailable: true }))
+      .include('reviews', (r) =>
+        r.where({ moderationStatus: 'APPROVED' }).orderBy((x) => x.createdAt.desc()).limit(5)
+      )
+      .all();
 
     const queryLower = String(q).trim().toLowerCase();
     items = items.filter((k) => {
@@ -61,18 +58,15 @@ router.get('/', optionalAuth, async (req, res) => {
       items.sort((a, b) => a.distanceKm - b.distanceKm || b.rating - a.rating);
     }
 
-    const ads = await prisma.adCampaign.findMany({
-      where: {
-        isActive: true,
-        ...(city && city !== 'All' ? { city: String(city) } : {}),
-      },
-      include: {
-        khanawal: {
-          select: { id: true, slug: true, name: true, area: true, city: true, coverImage: true, typeLabel: true },
-        },
-      },
-      take: 4,
-    });
+    const adsWhere = { isActive: true };
+    if (city && city !== 'All') {
+      adsWhere.city = String(city);
+    }
+    const ads = await prisma.orm.public.AdCampaign
+      .where(adsWhere)
+      .include('khanawal', (k) => k.select('id', 'slug', 'name', 'area', 'city', 'coverImage', 'typeLabel'))
+      .limit(4)
+      .all();
 
     res.json({ khanawals: items, ads });
   } catch (err) {
@@ -84,18 +78,13 @@ router.get('/', optionalAuth, async (req, res) => {
 router.get('/:idOrSlug', optionalAuth, async (req, res) => {
   try {
     const key = req.params.idOrSlug;
-    const khanawal = await prisma.khanawal.findFirst({
-      where: {
-        OR: [{ id: key }, { slug: key }],
-      },
-      include: {
-        menuItems: true,
-        reviews: {
-          where: { moderationStatus: 'APPROVED' },
-          orderBy: { createdAt: 'desc' },
-        },
-      },
-    });
+    const khanawal = await prisma.orm.public.Khanawal
+      .where((k) => or(k.id.eq(key), k.slug.eq(key)))
+      .include('menuItems')
+      .include('reviews', (r) =>
+        r.where({ moderationStatus: 'APPROVED' }).orderBy((x) => x.createdAt.desc())
+      )
+      .first();
 
     if (!khanawal) {
       return res.status(404).json({ error: 'Khanawal not found.' });

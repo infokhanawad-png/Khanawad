@@ -8,35 +8,38 @@ router.use(requireRole('ADMIN'));
 // GET /api/admin/overview -> Pilot measures, applications, live kitchens, reviews, audit logs
 router.get('/overview', async (_req, res) => {
   try {
-    const [khanawals, orders, reviews, auditLogs, ads] = await Promise.all([
-      prisma.khanawal.findMany({
-        include: {
-          menuItems: true,
-          _count: { select: { orders: true, reviews: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-      }),
-      prisma.order.findMany({
-        include: {
-          khanawal: { select: { name: true, city: true } },
-          customer: { select: { phone: true, name: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 30,
-      }),
-      prisma.review.findMany({
-        include: { khanawal: { select: { id: true, name: true, area: true, status: true } } },
-        orderBy: { createdAt: 'desc' },
-      }),
-      prisma.auditLog.findMany({
-        orderBy: { createdAt: 'desc' },
-        take: 40,
-      }),
-      prisma.adCampaign.findMany({
-        include: { khanawal: { select: { name: true, city: true } } },
-        orderBy: { createdAt: 'desc' },
-      }),
+    const [khanawalsRaw, orders, reviews, auditLogs, ads] = await Promise.all([
+      prisma.orm.public.Khanawal
+        .include('menuItems')
+        .include('orders', (o) => o.count())
+        .include('reviews', (r) => r.count())
+        .orderBy((k) => k.createdAt.desc())
+        .all(),
+      prisma.orm.public.Order
+        .include('khanawal', (k) => k.select('name', 'city'))
+        .include('customer', (c) => c.select('phone', 'name'))
+        .orderBy((o) => o.createdAt.desc())
+        .limit(30)
+        .all(),
+      prisma.orm.public.Review
+        .include('khanawal', (k) => k.select('id', 'name', 'area', 'status'))
+        .orderBy((r) => r.createdAt.desc())
+        .all(),
+      prisma.orm.public.AuditLog
+        .orderBy((a) => a.createdAt.desc())
+        .limit(40)
+        .all(),
+      prisma.orm.public.AdCampaign
+        .include('khanawal', (k) => k.select('name', 'city'))
+        .orderBy((a) => a.createdAt.desc())
+        .all(),
     ]);
+
+    // Keep the response shape the API always had: relation counts under `_count`.
+    const khanawals = khanawalsRaw.map(({ orders: orderCount, reviews: reviewCount, ...khanawal }) => ({
+      ...khanawal,
+      _count: { orders: orderCount, reviews: reviewCount },
+    }));
 
     const liveVendors = khanawals.filter((k) => k.status === 'LIVE').length;
     const pendingApps = khanawals.filter((k) => k.status === 'PENDING_REVIEW').length;
@@ -77,14 +80,13 @@ router.post('/applications/:id/review', async (req, res) => {
     }
 
     const nextStatus = decision === 'APPROVE' ? 'APPROVED_FEE_PENDING' : 'NOT_APPROVED';
-    const updated = await prisma.khanawal.update({
-      where: { id: req.params.id },
-      data: {
+    const updated = await prisma.orm.public.Khanawal
+      .where({ id: req.params.id })
+      .update({
         status: nextStatus,
         rejectionReason: decision === 'REJECT' ? rejectionReason : null,
         recommendations: recommendations || null,
-      },
-    });
+      });
 
     await logAudit({
       actorRole: 'ADMIN',
@@ -107,15 +109,14 @@ router.post('/khanawals/:id/confirm-fee', async (req, res) => {
     const days = planBillingCycle === 'YEARLY' ? 365 : planBillingCycle === 'QUARTERLY' ? 90 : 30;
     const renewalDate = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
 
-    const updated = await prisma.khanawal.update({
-      where: { id: req.params.id },
-      data: {
+    const updated = await prisma.orm.public.Khanawal
+      .where({ id: req.params.id })
+      .update({
         feeStatus: 'PAID_CONFIRMED',
         status: 'LIVE',
         planBillingCycle,
         renewalDate,
-      },
-    });
+      });
 
     await logAudit({
       actorRole: 'ADMIN',
@@ -135,14 +136,13 @@ router.post('/khanawals/:id/confirm-fee', async (req, res) => {
 router.post('/khanawals/:id/status', async (req, res) => {
   try {
     const { status, reason = '', tags = [] } = req.body; // LIVE | SUSPENDED
-    const updated = await prisma.khanawal.update({
-      where: { id: req.params.id },
-      data: {
+    const updated = await prisma.orm.public.Khanawal
+      .where({ id: req.params.id })
+      .update({
         status,
-        recommendations: reason || undefined,
+        ...(reason ? { recommendations: reason } : {}),
         ...(Array.isArray(tags) && tags.length > 0 ? { adminTagsJson: JSON.stringify(tags) } : {}),
-      },
-    });
+      });
 
     await logAudit({
       actorRole: 'ADMIN',
@@ -162,10 +162,9 @@ router.post('/khanawals/:id/status', async (req, res) => {
 router.patch('/reviews/:id', async (req, res) => {
   try {
     const { moderationStatus } = req.body;
-    const review = await prisma.review.update({
-      where: { id: req.params.id },
-      data: { moderationStatus },
-    });
+    const review = await prisma.orm.public.Review
+      .where({ id: req.params.id })
+      .update({ moderationStatus });
 
     await logAudit({
       actorRole: 'ADMIN',

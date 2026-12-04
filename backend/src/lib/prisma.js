@@ -1,5 +1,6 @@
-const { PrismaClient } = require('@prisma/client');
+const service = require('../service.mjs').default;
 
-const prisma = new PrismaClient();
+const { db } = service.load();
 
-module.exports = prisma;
+// The Prisma ORM 8 client Composer builds over the service's database.
+module.exports = db.client;

@@ -1,8 +1,11 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
+const service = require('../service.mjs').default;
 const prisma = require('../lib/prisma');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'khanawal-pilot-secret-key-2026';
+function jwtSecret() {
+  return service.input().jwtSecret.expose();
+}
 
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -24,7 +27,7 @@ function normalizePhone(raw) {
 function signToken(user) {
   return jwt.sign(
     { userId: user.id, phone: user.phone, role: user.role },
-    JWT_SECRET,
+    jwtSecret(),
     { expiresIn: '7d' }
   );
 }
@@ -33,8 +36,8 @@ async function optionalAuth(req, _res, next) {
   const header = req.headers.authorization;
   if (header && header.startsWith('Bearer ')) {
     try {
-      const payload = jwt.verify(header.slice(7), JWT_SECRET);
-      const user = await prisma.user.findUnique({ where: { id: payload.userId } });
+      const payload = jwt.verify(header.slice(7), jwtSecret());
+      const user = await prisma.orm.public.User.first({ id: payload.userId });
       if (user) req.user = user;
     } catch (_) {
       // Ignore invalid token on optional auth routes
@@ -73,15 +76,13 @@ function sanitizeUser(user) {
 
 async function logAudit({ actorId = null, actorRole = 'SYSTEM', action, entityType, entityId, details = {} }) {
   try {
-    await prisma.auditLog.create({
-      data: {
-        actorId,
-        actorRole,
-        action,
-        entityType,
-        entityId,
-        detailsJson: JSON.stringify(details),
-      },
+    await prisma.orm.public.AuditLog.create({
+      actorId,
+      actorRole,
+      action,
+      entityType,
+      entityId,
+      detailsJson: JSON.stringify(details),
     });
   } catch (err) {
     console.error('Audit log error:', err.message);

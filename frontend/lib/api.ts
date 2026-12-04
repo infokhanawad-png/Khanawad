@@ -2,10 +2,8 @@ function getApiBase(): string {
   if (process.env.NEXT_PUBLIC_API_URL) {
     return process.env.NEXT_PUBLIC_API_URL;
   }
-  if (typeof window !== "undefined" && window.location?.hostname) {
-    return `http://${window.location.hostname}:4000`;
-  }
-  return "http://localhost:4000";
+  // Same-origin: the frontend service proxies /api/* to the backend service.
+  return "";
 }
 
 export function getStoredToken(): string | null {

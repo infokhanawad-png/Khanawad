@@ -1,0 +1,32 @@
+const express = require('express');
+const cors = require('cors');
+
+const service = require('./service.mjs').default;
+
+const authRoutes = require('./routes/auth');
+const khanawalRoutes = require('./routes/khanawals');
+const orderRoutes = require('./routes/orders');
+const vendorRoutes = require('./routes/vendor');
+const reviewRoutes = require('./routes/reviews');
+const adminRoutes = require('./routes/admin');
+
+const app = express();
+const PORT = service.port();
+
+app.use(cors());
+app.use(express.json({ limit: '10mb' }));
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, service: 'khanawal-backend', timestamp: new Date().toISOString() });
+});
+
+app.use('/api/auth', authRoutes);
+app.use('/api/khanawals', khanawalRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/vendor', vendorRoutes);
+app.use('/api/reviews', reviewRoutes);
+app.use('/api/admin', adminRoutes);
+
+app.listen(PORT, () => {
+  console.log(`Khanawal backend running on http://localhost:${PORT}`);
+});
