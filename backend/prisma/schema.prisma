@@ -1,0 +1,186 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String     @id @default(cuid())
+  phone         String     @unique
+  email         String?    @unique
+  passwordHash  String?
+  name          String?
+  dob           String?
+  city          String?    @default("Pune")
+  role          String     @default("CUSTOMER") // CUSTOMER | VENDOR | ADMIN
+  preferredLang String     @default("en") // en | mr | hi
+  createdAt     DateTime   @default(now())
+  khanawals     Khanawal[]
+  orders        Order[]
+  reviews       Review[]
+}
+
+model OtpRecord {
+  id        String   @id @default(cuid())
+  phone     String
+  code      String
+  purpose   String   @default("LOGIN")
+  verified  Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model Khanawal {
+  id                  String       @id @default(cuid())
+  slug                String       @unique
+  name                String
+  ownerId             String?
+  owner               User?        @relation(fields: [ownerId], references: [id])
+  phone               String
+  address             String
+  area                String
+  city                String
+  lat                 Float        @default(18.5074)
+  lng                 Float        @default(73.8077)
+  mapX                Int          @default(25)
+  mapY                Int          @default(35)
+  googleMapsUrl       String?
+  kind                String       @default("veg") // veg | nonveg | both
+  typeLabel           String       @default("Pure Veg")
+  rating              Float        @default(4.8)
+  reviewCount         Int          @default(0)
+  badgeTag            String       @default("Loved by locals")
+  priceRange          String       @default("₹90–₹160")
+  distanceKm          Float        @default(1.0)
+  travelTimeMin       Int          @default(5)
+  description         String
+  hours               String       @default("11:30 AM – 3:00 PM · 7:30 PM – 10:00 PM")
+  todaysSpecial       String?
+  coverImage          String
+  photosJson          String       @default("[]")
+  licenseNumber       String?
+  foodSafetyDocName   String?
+  foodSafetyDocUrl    String?
+  panNumber           String?
+  panDocName          String?
+  panDocUrl           String?
+  aadhaarNumber       String?
+  aadhaarDocName      String?
+  aadhaarDocUrl       String?
+  status              String       @default("PENDING_REVIEW") // PENDING_REVIEW | APPROVED_FEE_PENDING | LIVE | NOT_APPROVED | SUSPENDED
+  rejectionReason     String?
+  recommendations     String?
+  onboardingTier      String       @default("SELF_500") // SELF_500 | TEAM_1500
+  marketingPlan       String       @default("NONE") // NONE | ALL_PLAN | META_ADS | GOOGLE_ADS | PERFORMANCE_MARKETING | CONTENT_MANAGEMENT | BRAND_GROWTH | WEB_DEVELOPMENT
+  isNotHotelConfirmed Boolean      @default(true)
+  termsAccepted       Boolean      @default(true)
+  aiCheckStatus       String       @default("PASSED") // PASSED | NEEDS_REVIEW
+  aiCheckNotes        String?
+  feeAmount           Int          @default(500)
+  feeStatus           String       @default("UNPAID") // UNPAID | PAID_CONFIRMED
+  planBillingCycle    String       @default("MONTHLY") // MONTHLY | QUARTERLY | YEARLY
+  renewalDate         DateTime?
+  adminTagsJson       String       @default("[]")
+  isCallOrderEnabled  Boolean      @default(true)
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+  menuItems           MenuItem[]
+  orders              Order[]
+  reviews             Review[]
+  adCampaigns         AdCampaign[]
+}
+
+model MenuItem {
+  id          String      @id @default(cuid())
+  khanawalId  String
+  khanawal    Khanawal    @relation(fields: [khanawalId], references: [id], onDelete: Cascade)
+  name        String
+  price       Int
+  imageUrl    String
+  category    String      @default("Thali")
+  isAvailable Boolean     @default(true)
+  isSpecial   Boolean     @default(false)
+  orderItems  OrderItem[]
+}
+
+model Order {
+  id                String      @id @default(cuid())
+  orderCode         String      @unique
+  customerId        String
+  customer          User        @relation(fields: [customerId], references: [id])
+  khanawalId        String
+  khanawal          Khanawal    @relation(fields: [khanawalId], references: [id])
+  status            String      @default("PENDING_VENDOR") // DRAFT | PENDING_VENDOR | ACCEPTED | REJECTED | EXPIRED | PAID | PREPARING | READY | SERVED
+  arrivalWindow     String
+  customizationNote String?
+  orderChannel      String      @default("ADVANCE_WEB") // ADVANCE_WEB | CALL_REQUEST
+  totalAmount       Int
+  paymentStatus     String      @default("UNPAID") // UNPAID | PAID
+  paymentRef        String?
+  expiresAt         DateTime?
+  acceptedAt        DateTime?
+  paidAt            DateTime?
+  preparedAt        DateTime?
+  readyAt           DateTime?
+  servedAt          DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  items             OrderItem[]
+  reviews           Review[]
+}
+
+model OrderItem {
+  id         String    @id @default(cuid())
+  orderId    String
+  order      Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItemId String?
+  menuItem   MenuItem? @relation(fields: [menuItemId], references: [id])
+  name       String
+  price      Int
+  quantity   Int
+}
+
+model Review {
+  id               String   @id @default(cuid())
+  khanawalId       String
+  khanawal         Khanawal @relation(fields: [khanawalId], references: [id], onDelete: Cascade)
+  customerId       String?
+  customer         User?    @relation(fields: [customerId], references: [id])
+  orderId          String?
+  order            Order?   @relation(fields: [orderId], references: [id])
+  authorName       String   @default("Verified Diner")
+  emojiSentiment   String   @default("VERY_GOOD") // BAD | GOOD | VERY_GOOD
+  rating           Int      @default(5)
+  comment          String
+  tagsJson         String   @default("[]")
+  videoUrl         String?
+  isVerifiedDineIn Boolean  @default(false)
+  moderationStatus String   @default("APPROVED") // APPROVED | FLAGGED | HIDDEN
+  createdAt        DateTime @default(now())
+}
+
+model AdCampaign {
+  id         String   @id @default(cuid())
+  khanawalId String
+  khanawal   Khanawal @relation(fields: [khanawalId], references: [id], onDelete: Cascade)
+  planType   String
+  headline   String
+  subtext    String
+  city       String
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorId     String?
+  actorRole   String
+  action      String
+  entityType  String
+  entityId    String
+  detailsJson String   @default("{}")
+  createdAt   DateTime @default(now())
+}

@@ -1,0 +1,1538 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import Header from "@/components/Header";
+import { AuthPanel } from "@/components/LoginModal";
+import VendorEnrollModal from "@/components/VendorEnrollModal";
+import { apiFetch, clearStoredAuth, getStoredToken } from "@/lib/api";
+import { usePersistedLang } from "@/lib/i18n";
+import { VENDOR_TRANSLATIONS } from "@/lib/vendorI18n";
+import { compressImageToDataUrl } from "@/lib/imageUpload";
+import { Khanawal, MenuItem, Order, User } from "@/lib/types";
+
+interface VendorSummary {
+  id: string;
+  slug: string;
+  name: string;
+  city: string;
+  status: string;
+}
+
+function playBuzzer() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(660, ctx.currentTime);
+    osc.frequency.setValueAtTime(880, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.4);
+  } catch {
+    // Ignore audio context block
+  }
+}
+
+function speakAlert(text: string) {
+  try {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.rate = 0.98;
+      window.speechSynthesis.speak(utter);
+    }
+  } catch {
+    // Ignore speech synthesis errors
+  }
+}
+
+export default function VendorDashboardPage() {
+  const [lang, setLang] = usePersistedLang("en");
+  const v = VENDOR_TRANSLATIONS[lang];
+
+  const [user, setUser] = useState<User | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+
+  const [khanawals, setKhanawals] = useState<VendorSummary[]>([]);
+  const [selectedId, setSelectedId] = useState<string>("");
+  const [activeKhanawal, setActiveKhanawal] = useState<Khanawal | null>(null);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [enrollOpen, setEnrollOpen] = useState(false);
+
+  // Alert preferences
+  const [buzzerOn, setBuzzerOn] = useState(true);
+  const [spokenOn, setSpokenOn] = useState(false);
+  const [nowMs, setNowMs] = useState(0);
+  const seenPendingRef = useRef<Set<string>>(new Set());
+  const hydratedShopIdRef = useRef<string | null>(null);
+
+  // Full shop profile edit state
+  const [shopName, setShopName] = useState("");
+  const [description, setDescription] = useState("");
+  const [city, setCity] = useState("Pune");
+  const [area, setArea] = useState("");
+  const [address, setAddress] = useState("");
+  const [phone, setPhone] = useState("");
+  const [googleMapsUrl, setGoogleMapsUrl] = useState("");
+  const [licenseNumber, setLicenseNumber] = useState("");
+  const [foodSafetyDocName, setFoodSafetyDocName] = useState("");
+  const [foodSafetyDocUrl, setFoodSafetyDocUrl] = useState("");
+  const [badgeTag, setBadgeTag] = useState("");
+  const [kind, setKind] = useState("veg");
+  const [hours, setHours] = useState("");
+  const [todaysSpecial, setTodaysSpecial] = useState("");
+  const [priceRange, setPriceRange] = useState("");
+  const [distanceKm, setDistanceKm] = useState("1.0");
+  const [travelTimeMin, setTravelTimeMin] = useState("5");
+  const [coverImage, setCoverImage] = useState("");
+  const [galleryPhotos, setGalleryPhotos] = useState<string[]>([]);
+  const [newGalleryUrl, setNewGalleryUrl] = useState("");
+  const [isCallEnabled, setIsCallEnabled] = useState(true);
+
+  // Menu add/edit state (with image upload & URL!)
+  const [newDishName, setNewDishName] = useState("");
+  const [newDishPrice, setNewDishPrice] = useState("130");
+  const [newDishCategory, setNewDishCategory] = useState("Thali");
+  const [newDishImage, setNewDishImage] = useState(
+    "https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=700&q=80"
+  );
+  const [newDishSpecial, setNewDishSpecial] = useState(false);
+
+  const [editingDishId, setEditingDishId] = useState<string | null>(null);
+  const [editDishName, setEditDishName] = useState("");
+  const [editDishPrice, setEditDishPrice] = useState("");
+  const [editDishCategory, setEditDishCategory] = useState("Thali");
+  const [editDishImage, setEditDishImage] = useState("");
+  const [editDishSpecial, setEditDishSpecial] = useState(false);
+
+  // Ad Campaign add/edit state
+  const [adHeadline, setAdHeadline] = useState("");
+  const [adSubtext, setAdSubtext] = useState("");
+  const [adPlanType, setAdPlanType] = useState("FEATURED_DISH");
+
+  const [editingAdId, setEditingAdId] = useState<string | null>(null);
+  const [editAdHeadline, setEditAdHeadline] = useState("");
+  const [editAdSubtext, setEditAdSubtext] = useState("");
+  const [editAdPlanType, setEditAdPlanType] = useState("FEATURED_DISH");
+
+  const [toast, setToast] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  useEffect(() => {
+    if (getStoredToken()) {
+      apiFetch<{ user: User }>("/api/auth/me")
+        .then((res) => setUser(res.user))
+        .catch(() => clearStoredAuth())
+        .finally(() => setAuthChecked(true));
+    } else {
+      setAuthChecked(true);
+    }
+  }, []);
+
+  const populateShopForm = useCallback((shop: Khanawal) => {
+    setShopName(shop.name);
+    setDescription(shop.description);
+    setCity(shop.city || "Pune");
+    setArea(shop.area);
+    setAddress(shop.address);
+    setPhone(shop.phone);
+    setGoogleMapsUrl(shop.googleMapsUrl || "");
+    setLicenseNumber(shop.licenseNumber || "");
+    setFoodSafetyDocName(shop.foodSafetyDocName || "");
+    setFoodSafetyDocUrl(shop.foodSafetyDocUrl || "");
+    setBadgeTag(shop.badgeTag || "Loved by locals");
+    setKind(shop.kind);
+    setHours(shop.hours);
+    setTodaysSpecial(shop.todaysSpecial || "");
+    setPriceRange(shop.priceRange);
+    setDistanceKm(String(shop.distanceKm ?? 1.0));
+    setTravelTimeMin(String(shop.travelTimeMin ?? 5));
+    setCoverImage(shop.coverImage);
+    setIsCallEnabled(shop.isCallOrderEnabled);
+    try {
+      const parsed = JSON.parse(shop.photosJson || "[]");
+      setGalleryPhotos(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      setGalleryPhotos([]);
+    }
+    hydratedShopIdRef.current = shop.id;
+  }, []);
+
+  const loadDashboard = useCallback(
+    async (forceHydrate = false) => {
+      if (!user || user.role !== "VENDOR") return;
+      try {
+        const qs = selectedId ? `?khanawalId=${encodeURIComponent(selectedId)}` : "";
+        const res = await apiFetch<{
+          khanawals: VendorSummary[];
+          activeKhanawal: Khanawal | null;
+          orders: Order[];
+        }>(`/api/vendor/dashboard${qs}`);
+        setKhanawals(res.khanawals);
+        setActiveKhanawal(res.activeKhanawal);
+        setOrders(res.orders);
+        setErrorMsg("");
+
+        if (res.activeKhanawal) {
+          if (!selectedId) setSelectedId(res.activeKhanawal.slug);
+          // Avoid overwriting unsaved edits during 5s order polling
+          if (forceHydrate || hydratedShopIdRef.current !== res.activeKhanawal.id) {
+            populateShopForm(res.activeKhanawal);
+          }
+        }
+
+        const pending = res.orders.filter((o) => o.status === "PENDING_VENDOR");
+        for (const p of pending) {
+          if (!seenPendingRef.current.has(p.id)) {
+            seenPendingRef.current.add(p.id);
+            if (buzzerOn) playBuzzer();
+            if (spokenOn) {
+              speakAlert(
+                `New Khanawal order ${p.orderCode} for ${p.arrivalWindow}, total rupees ${p.totalAmount}`
+              );
+            }
+          }
+        }
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : "Could not load your shop dashboard.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [user, selectedId, buzzerOn, spokenOn, populateShopForm]
+  );
+
+  useEffect(() => {
+    if (user?.role === "VENDOR") {
+      setLoading(true);
+      loadDashboard(true);
+    }
+  }, [user?.id, user?.role, selectedId, loadDashboard]);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    const poll = setInterval(() => {
+      if (user?.role === "VENDOR") loadDashboard(false);
+    }, 5000);
+    const tick = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => {
+      clearInterval(poll);
+      clearInterval(tick);
+    };
+  }, [user?.role, loadDashboard]);
+
+  async function handleFileSelect(
+    file: File | undefined,
+    setter: (val: string) => void
+  ) {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      setter(dataUrl);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load image.");
+    }
+  }
+
+  async function handleMultipleGalleryUpload(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    try {
+      const uploaded: string[] = [];
+      for (const file of Array.from(files)) {
+        const dataUrl = await compressImageToDataUrl(file);
+        uploaded.push(dataUrl);
+      }
+      setGalleryPhotos((prev) => [...prev, ...uploaded]);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load selected photos.");
+    }
+  }
+
+  async function handleSafetyDocSelect(file: File | undefined) {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      setFoodSafetyDocName(file.name);
+      setFoodSafetyDocUrl(dataUrl);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to upload food safety document.");
+    }
+  }
+
+  function moveGalleryPhoto(idx: number, delta: -1 | 1) {
+    setGalleryPhotos((prev) => {
+      const nextIdx = idx + delta;
+      if (nextIdx < 0 || nextIdx >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, moved);
+      return copy;
+    });
+  }
+
+  async function handleOrderDecision(orderId: string, decision: "ACCEPT" | "REJECT") {
+    await apiFetch(`/api/vendor/orders/${orderId}/decision`, {
+      method: "POST",
+      body: JSON.stringify({ decision }),
+    });
+    setToast(decision === "ACCEPT" ? v.toastAccepted : v.toastRejected);
+    await loadDashboard(false);
+  }
+
+  async function handleOrderStage(orderId: string, stage: "PREPARING" | "READY" | "SERVED") {
+    await apiFetch(`/api/vendor/orders/${orderId}/stage`, {
+      method: "POST",
+      body: JSON.stringify({ stage }),
+    });
+    setToast(`${v.toastOrderUpdated} ${stage}.`);
+    await loadDashboard(false);
+  }
+
+  async function handleSaveListing(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeKhanawal) return;
+    await apiFetch(`/api/vendor/listing/${activeKhanawal.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        name: shopName,
+        description,
+        city,
+        area,
+        address,
+        phone,
+        googleMapsUrl,
+        licenseNumber,
+        foodSafetyDocName,
+        foodSafetyDocUrl,
+        badgeTag,
+        kind,
+        hours,
+        todaysSpecial,
+        priceRange,
+        distanceKm: Number(distanceKm) || 1.0,
+        travelTimeMin: Number(travelTimeMin) || 5,
+        coverImage,
+        photos: galleryPhotos,
+        isCallOrderEnabled: isCallEnabled,
+      }),
+    });
+    setToast(v.toastShopSaved);
+    await loadDashboard(true);
+  }
+
+  async function handleToggleDish(menuItemId: string, current: boolean) {
+    await apiFetch(`/api/vendor/menu/${menuItemId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ isAvailable: !current }),
+    });
+    await loadDashboard(false);
+  }
+
+  function startEditDish(item: MenuItem) {
+    setEditingDishId(item.id);
+    setEditDishName(item.name);
+    setEditDishPrice(String(item.price));
+    setEditDishCategory(item.category || "Thali");
+    setEditDishImage(item.imageUrl);
+    setEditDishSpecial(item.isSpecial);
+  }
+
+  async function saveEditDish(menuItemId: string) {
+    await apiFetch(`/api/vendor/menu/${menuItemId}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        name: editDishName,
+        price: Number(editDishPrice) || 120,
+        category: editDishCategory,
+        imageUrl: editDishImage,
+        isSpecial: editDishSpecial,
+      }),
+    });
+    setEditingDishId(null);
+    setToast(v.toastDishUpdated);
+    await loadDashboard(false);
+  }
+
+  async function handleDeleteDish(menuItemId: string) {
+    await apiFetch(`/api/vendor/menu/${menuItemId}`, { method: "DELETE" });
+    setToast(v.toastDishRemoved);
+    await loadDashboard(false);
+  }
+
+  async function handleAddDish(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeKhanawal || !newDishName.trim()) return;
+    await apiFetch(`/api/vendor/menu/${activeKhanawal.id}`, {
+      method: "POST",
+      body: JSON.stringify({
+        name: newDishName,
+        price: Number(newDishPrice) || 130,
+        category: newDishCategory,
+        imageUrl: newDishImage,
+        isSpecial: newDishSpecial,
+      }),
+    });
+    setNewDishName("");
+    setNewDishSpecial(false);
+    setToast(v.toastDishAdded);
+    await loadDashboard(false);
+  }
+
+  async function handleCreateAd(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeKhanawal || !adHeadline.trim()) return;
+    await apiFetch(`/api/vendor/ads/${activeKhanawal.id}`, {
+      method: "POST",
+      body: JSON.stringify({
+        headline: adHeadline,
+        subtext: adSubtext,
+        planType: adPlanType,
+      }),
+    });
+    setAdHeadline("");
+    setAdSubtext("");
+    setToast(v.toastAdCreated);
+    await loadDashboard(false);
+  }
+
+  function startEditAd(ad: { id: string; headline: string; subtext: string; planType: string }) {
+    setEditingAdId(ad.id);
+    setEditAdHeadline(ad.headline);
+    setEditAdSubtext(ad.subtext || "");
+    setEditAdPlanType(ad.planType || "FEATURED_DISH");
+  }
+
+  async function saveEditAd(adId: string) {
+    await apiFetch(`/api/vendor/ads/${adId}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        headline: editAdHeadline,
+        subtext: editAdSubtext,
+        planType: editAdPlanType,
+      }),
+    });
+    setEditingAdId(null);
+    setToast(v.toastAdUpdated);
+    await loadDashboard(false);
+  }
+
+  async function handleToggleAd(adId: string, current: boolean) {
+    await apiFetch(`/api/vendor/ads/${adId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ isActive: !current }),
+    });
+    await loadDashboard(false);
+  }
+
+  async function handleDeleteAd(adId: string) {
+    await apiFetch(`/api/vendor/ads/${adId}`, { method: "DELETE" });
+    setToast(v.toastAdRemoved);
+    await loadDashboard(false);
+  }
+
+  async function handlePayPlatformFee() {
+    if (!activeKhanawal) return;
+    await apiFetch(`/api/vendor/fee/${activeKhanawal.id}`, {
+      method: "POST",
+      body: JSON.stringify({ billingCycle: "MONTHLY" }),
+    });
+    setToast(v.toastFeePaid);
+    await loadDashboard(true);
+  }
+
+  function handleLogout() {
+    clearStoredAuth();
+    hydratedShopIdRef.current = null;
+    setUser(null);
+    setActiveKhanawal(null);
+    setKhanawals([]);
+    setOrders([]);
+    setSelectedId("");
+  }
+
+  const pendingOrders = orders.filter((o) => o.status === "PENDING_VENDOR");
+  const activePaidOrders = orders.filter((o) =>
+    ["ACCEPTED", "PAID", "PREPARING", "READY"].includes(o.status)
+  );
+
+  function translateStage(stage: "PREPARING" | "READY" | "SERVED"): string {
+    if (stage === "PREPARING") return v.stagePreparing;
+    if (stage === "READY") return v.stageReady;
+    return v.stageServed;
+  }
+
+  return (
+    <div className="min-h-screen bg-[#fbfcf9] text-[#202b24]">
+      <Header
+        lang={lang}
+        onChangeLang={setLang}
+        user={user}
+        onOpenVendor={activeKhanawal ? undefined : () => setEnrollOpen(true)}
+        onLogout={handleLogout}
+      />
+
+      {!authChecked ? (
+        <div className="w-full px-3 sm:px-5 py-16 text-center text-[#738078]">
+          {v.checkingSession}
+        </div>
+      ) : !user || user.role !== "VENDOR" ? (
+        <main className="w-full px-3 sm:px-5 py-10 flex flex-col items-center gap-4">
+          {user && user.role !== "VENDOR" && (
+            <div className="p-3.5 rounded-[14px] bg-[#fff7ed] border border-[#f2cca8] text-[#9a4d17] text-[13px] max-w-[500px] w-full flex justify-between items-center gap-3">
+              <span>
+                {v.signedInAs} <b>{user.role}</b> ({user.phone}). {v.signInAsVendorPrompt}
+              </span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="px-3 py-1.5 rounded-full bg-white border border-[#f2cca8] font-bold text-[12px] cursor-pointer shrink-0"
+              >
+                {v.switchAccount}
+              </button>
+            </div>
+          )}
+
+          <AuthPanel
+            lang={lang}
+            defaultRole="VENDOR"
+            lockRole={true}
+            onVerified={(loggedUser) => {
+              setUser(loggedUser);
+              setSelectedId("");
+            }}
+          />
+        </main>
+      ) : (
+        <main className="w-full px-3 sm:px-5 py-7 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="text-[#286647] text-[12px] font-bold tracking-[1.8px] uppercase">
+                {v.ownerDashboard} · {user.name || user.phone}
+              </div>
+              <h1 className="font-playfair font-bold text-[34px] max-[520px]:text-[26px] m-0 mt-1">
+                {activeKhanawal ? activeKhanawal.name : v.myKhanawal}
+              </h1>
+              <p className="text-[#738078] text-[14px] m-0 mt-1">{v.dashboardSubtitle}</p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {khanawals.length > 1 && (
+                <select
+                  value={selectedId}
+                  onChange={(e) => {
+                    hydratedShopIdRef.current = null;
+                    setSelectedId(e.target.value);
+                  }}
+                  className="px-3.5 py-2 rounded-full border border-[#e7e9e2] bg-white text-[12px] font-semibold"
+                >
+                  {khanawals.map((k) => (
+                    <option key={k.id} value={k.slug}>
+                      {k.name} ({k.city})
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {activeKhanawal && (
+                <Link
+                  href={`/khanawal/${activeKhanawal.slug}`}
+                  className="px-4 py-2 rounded-full border border-[#b7cfb8] bg-white text-[#286647] text-[12px] font-bold hover:bg-[#f0f6ed]"
+                >
+                  {v.viewPublicShop}
+                </Link>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setBuzzerOn((b) => !b);
+                  if (!buzzerOn) playBuzzer();
+                }}
+                className={`px-3.5 py-2 rounded-full border text-[12px] font-semibold cursor-pointer ${
+                  buzzerOn
+                    ? "bg-[#e8f1e7] border-[#a8c4aa] text-[#286647]"
+                    : "bg-white border-[#e7e9e2] text-[#738078]"
+                }`}
+              >
+                🔔 {v.buzzer}: {buzzerOn ? v.onLabel : v.offLabel}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !spokenOn;
+                  setSpokenOn(next);
+                  if (next) speakAlert(v.spokenEnabledMsg);
+                }}
+                className={`px-3.5 py-2 rounded-full border text-[12px] font-semibold cursor-pointer ${
+                  spokenOn
+                    ? "bg-[#e8f1e7] border-[#a8c4aa] text-[#286647]"
+                    : "bg-white border-[#e7e9e2] text-[#738078]"
+                }`}
+              >
+                🔊 {v.spoken}: {spokenOn ? v.onLabel : v.offLabel}
+              </button>
+            </div>
+          </div>
+
+          {errorMsg && (
+            <div className="p-3 rounded-[12px] bg-[#fdf2f0] border border-[#e7b9b2] text-[#a73c31] text-[13px]">
+              {errorMsg}
+            </div>
+          )}
+
+          {toast && (
+            <div className="p-3 rounded-[12px] bg-[#e8f1e7] border border-[#a8c4aa] text-[#286647] text-[13px] font-semibold flex justify-between">
+              <span>{toast}</span>
+              <button type="button" onClick={() => setToast("")} className="cursor-pointer font-bold">
+                ×
+              </button>
+            </div>
+          )}
+
+          {!activeKhanawal && !loading ? (
+            <div className="p-8 bg-white border border-[#e7e9e2] rounded-[20px] text-center space-y-3">
+              <h2 className="font-playfair font-bold text-[24px] m-0">{v.noShopTitle}</h2>
+              <p className="text-[#738078] text-[14px]">{v.noShopDesc}</p>
+              <button
+                type="button"
+                onClick={() => setEnrollOpen(true)}
+                className="bg-[#286647] text-white px-5 py-2.5 rounded-full font-bold text-[13px] cursor-pointer"
+              >
+                {v.createShopBtn}
+              </button>
+            </div>
+          ) : (
+            activeKhanawal && (
+              <>
+                {activeKhanawal.status !== "LIVE" && (
+                  <div className="p-4 rounded-[16px] bg-[#fff7ed] border border-[#f2cca8] flex flex-wrap justify-between items-center gap-3">
+                    <div className="text-[13px] text-[#9a4d17]">
+                      <b>
+                        {v.shopStatus}: {activeKhanawal.status}
+                      </b>{" "}
+                      · {v.feeLabel}: ₹{activeKhanawal.feeAmount} ({activeKhanawal.feeStatus}).
+                      {activeKhanawal.rejectionReason &&
+                        ` ${v.reasonLabel}: ${activeKhanawal.rejectionReason}`}
+                    </div>
+                    {activeKhanawal.status === "APPROVED_FEE_PENDING" && (
+                      <button
+                        type="button"
+                        onClick={handlePayPlatformFee}
+                        className="bg-[#286647] text-white px-4 py-2 rounded-full text-[13px] font-bold cursor-pointer"
+                      >
+                        {v.payFeeGoLive} ₹{activeKhanawal.feeAmount}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Incoming Request Alerts */}
+                <section className="bg-white border border-[#e7e9e2] rounded-[20px] p-5 shadow-[0_10px_26px_#25382a08]">
+                  <div className="flex justify-between items-center mb-3">
+                    <h2 className="font-playfair font-bold text-[22px] m-0">
+                      {v.incomingAlerts} ({pendingOrders.length})
+                    </h2>
+                    <span className="text-[12px] text-[#738078]">{v.autoRefreshNote}</span>
+                  </div>
+
+                  {pendingOrders.length === 0 ? (
+                    <p className="text-[#738078] text-[14px] m-0">{v.noPendingRequests}</p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {pendingOrders.map((order) => {
+                        const remainSec =
+                          order.expiresAt && nowMs > 0
+                            ? Math.max(
+                                0,
+                                Math.floor((new Date(order.expiresAt).getTime() - nowMs) / 1000)
+                              )
+                            : 600;
+                        const mins = Math.floor(remainSec / 60);
+                        const secs = String(remainSec % 60).padStart(2, "0");
+                        return (
+                          <div
+                            key={order.id}
+                            className="p-4 rounded-[16px] border-2 border-[#286647] bg-[#f0f6ed] space-y-2.5"
+                          >
+                            <div className="flex justify-between items-start">
+                              <div>
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-[#286647]">
+                                  🔔 {v.newRequest} · {order.orderCode}
+                                </span>
+                                <h3 className="font-bold text-[17px] m-0">
+                                  {v.arrival}: {order.arrivalWindow}
+                                </h3>
+                                <div className="text-[12px] text-[#55645a]">
+                                  {v.customer}: {order.customer?.name || v.guest} (
+                                  {order.customer?.phone})
+                                </div>
+                              </div>
+                              <span className="px-2.5 py-1 rounded-full bg-white text-[#b9493f] font-bold text-[12px] border border-[#e7b9b2]">
+                                ⏱ {mins}:{secs}
+                              </span>
+                            </div>
+
+                            <div className="bg-white rounded-[10px] p-2.5 text-[13px] space-y-1">
+                              {order.items.map((it) => (
+                                <div key={it.id} className="flex justify-between">
+                                  <span>
+                                    {it.quantity} × {it.name}
+                                  </span>
+                                  <b>₹{it.price * it.quantity}</b>
+                                </div>
+                              ))}
+                              {order.customizationNote && (
+                                <div className="text-[12px] text-[#c77b3d] pt-1">
+                                  {v.noteLabel}: {order.customizationNote}
+                                </div>
+                              )}
+                              <div className="flex justify-between pt-1.5 border-t border-[#e7e9e2] font-bold">
+                                <span>{v.total}</span>
+                                <span>₹{order.totalAmount}</span>
+                              </div>
+                            </div>
+
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleOrderDecision(order.id, "ACCEPT")}
+                                className="flex-1 bg-[#286647] text-white py-2.5 rounded-[10px] font-bold text-[13px] cursor-pointer"
+                              >
+                                {v.acceptRequest}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOrderDecision(order.id, "REJECT")}
+                                className="px-4 py-2.5 bg-white border border-[#e7b9b2] text-[#b9493f] rounded-[10px] font-bold text-[13px] cursor-pointer"
+                              >
+                                {v.reject}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                {/* Full Shop Profile Editor + Menu CRUD (with Image Upload!) */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                  {/* Left: Full Shop Profile & Photo Gallery Editor */}
+                  <section className="bg-white border border-[#e7e9e2] rounded-[20px] p-5 space-y-4">
+                    <h2 className="font-playfair font-bold text-[22px] m-0">{v.editShopTitle}</h2>
+                    <form onSubmit={handleSaveListing} className="space-y-3">
+                      {/* Cover Photo Upload + Preview + URL */}
+                      <div className="p-3 rounded-[14px] border border-[#e7e9e2] bg-[#fbfcf9] space-y-2.5">
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={coverImage || "/images/thali-hero.jpg"}
+                            alt="Shop cover preview"
+                            className="w-24 h-16 rounded-[10px] object-cover border border-[#e7e9e2] shrink-0"
+                          />
+                          <div className="flex-1 min-w-0 space-y-1.5">
+                            <div className="text-[12px] font-bold">{v.shopCoverPhoto}</div>
+                            <label className="inline-block px-3 py-1.5 rounded-full bg-[#e8f1e7] text-[#286647] text-[11px] font-bold cursor-pointer hover:bg-[#dcebd9]">
+                              {v.uploadFromDevice}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => handleFileSelect(e.target.files?.[0], setCoverImage)}
+                              />
+                            </label>
+                          </div>
+                        </div>
+                        <input
+                          value={coverImage}
+                          onChange={(e) => setCoverImage(e.target.value)}
+                          placeholder={v.pasteCoverUrl}
+                          className="w-full p-2 border border-[#e7e9e2] rounded-[9px] text-[12px] bg-white"
+                        />
+                      </div>
+
+                      {/* Shop Kitchen Photos & Videos Carousel Media */}
+                      <div className="p-3 rounded-[14px] border border-[#e7e9e2] bg-[#fbfcf9] space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[12px] font-bold">
+                            {v.galleryMediaTitle} ({galleryPhotos.length})
+                          </span>
+                          <label className="px-3 py-1 rounded-full bg-white border border-[#b7cfb8] text-[#286647] text-[11px] font-bold cursor-pointer">
+                            {v.uploadPhotoBtn}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              className="hidden"
+                              onChange={(e) => handleMultipleGalleryUpload(e.target.files)}
+                            />
+                          </label>
+                        </div>
+
+                        {galleryPhotos.length > 0 && (
+                          <div className="flex flex-wrap gap-2.5">
+                            {galleryPhotos.map((photo, idx) => {
+                              const isVid =
+                                photo.toLowerCase().includes(".mp4") ||
+                                photo.toLowerCase().includes(".webm") ||
+                                photo.toLowerCase().startsWith("data:video/");
+                              return (
+                                <div
+                                  key={`${photo.slice(0, 24)}-${idx}`}
+                                  className="relative group border border-[#e7e9e2] rounded-[10px] p-1 bg-white space-y-1"
+                                >
+                                  {isVid ? (
+                                    <div className="w-20 h-16 rounded-[8px] bg-[#202b24] text-white text-[10px] font-bold grid place-items-center text-center p-1">
+                                      🎥 Video
+                                    </div>
+                                  ) : (
+                                    <img
+                                      src={photo}
+                                      alt={`Gallery ${idx + 1}`}
+                                      className="w-20 h-16 rounded-[8px] object-cover"
+                                    />
+                                  )}
+                                  <div className="flex items-center justify-between gap-1 text-[10px]">
+                                    <button
+                                      type="button"
+                                      onClick={() => moveGalleryPhoto(idx, -1)}
+                                      disabled={idx === 0}
+                                      className="px-1 rounded bg-[#f3f5ef] disabled:opacity-40 cursor-pointer"
+                                      title="Move left"
+                                    >
+                                      ←
+                                    </button>
+                                    {!isVid && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCoverImage(photo)}
+                                        className="px-1.5 py-0.5 rounded bg-[#e8f1e7] text-[#286647] font-bold cursor-pointer"
+                                      >
+                                        {v.makeCover}
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => moveGalleryPhoto(idx, 1)}
+                                      disabled={idx === galleryPhotos.length - 1}
+                                      className="px-1 rounded bg-[#f3f5ef] disabled:opacity-40 cursor-pointer"
+                                      title="Move right"
+                                    >
+                                      →
+                                    </button>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setGalleryPhotos((prev) => prev.filter((_, i) => i !== idx))
+                                    }
+                                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#b9493f] text-white text-[11px] font-bold cursor-pointer"
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <div className="flex gap-2">
+                          <input
+                            value={newGalleryUrl}
+                            onChange={(e) => setNewGalleryUrl(e.target.value)}
+                            placeholder={v.pasteGalleryUrl}
+                            className="flex-1 p-2 border border-[#e7e9e2] rounded-[9px] text-[12px] bg-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!newGalleryUrl.trim()) return;
+                              setGalleryPhotos((prev) => [...prev, newGalleryUrl.trim()]);
+                              setNewGalleryUrl("");
+                            }}
+                            className="px-3 py-1.5 rounded-[9px] bg-[#286647] text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            {v.addUrlBtn}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1">
+                            {v.shopName}
+                          </label>
+                          <input
+                            value={shopName}
+                            onChange={(e) => setShopName(e.target.value)}
+                            className="w-full p-2.5 border border-[#e7e9e2] rounded-[10px] text-[13px]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1">
+                            {v.phoneNumber}
+                          </label>
+                          <input
+                            value={phone}
+                            onChange={(e) => setPhone(e.target.value)}
+                            className="w-full p-2.5 border border-[#e7e9e2] rounded-[10px] text-[13px]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1">
+                            {v.cityLabel}
+                          </label>
+                          <select
+                            value={city}
+                            onChange={(e) => setCity(e.target.value)}
+                            className="w-full p-2.5 border border-[#e7e9e2] rounded-[10px] bg-white text-[13px]"
+                          >
+                            <option>Pune</option>
+                            <option>Mumbai</option>
+                            <option>Nashik</option>
+                            <option>Kolhapur</option>
+                            <option>Nagpur</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1">
+                            {v.areaLocality}
+                          </label>
+                          <input
+                            value={area}
+                            onChange={(e) => setArea(e.target.value)}
+                            className="w-full p-2.5 border border-[#e7e9e2] rounded-[10px] text-[13px]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1">
+                            {v.mealType}
+                          </label>
+                          <select
+                            value={kind}
+                            onChange={(e) => setKind(e.target.value)}
+                            className="w-full p-2.5 border border-[#e7e9e2] rounded-[10px] bg-white text-[13px]"
+                          >
+                            <option value="veg">{v.pureVeg}</option>
+                            <option value="nonveg">{v.nonVeg}</option>
+                            <option value="both">{v.vegNonVeg}</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1">
+                            {v.highlightTag}
+                          </label>
+                          <input
+                            value={badgeTag}
+                            onChange={(e) => setBadgeTag(e.target.value)}
+                            placeholder="Loved by locals"
+                            className="w-full p-2.5 border border-[#e7e9e2] rounded-[10px] text-[13px]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1">
+                            {v.distanceKmLabel}
+                          </label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="0.1"
+                            value={distanceKm}
+                            onChange={(e) => setDistanceKm(e.target.value)}
+                            className="w-full p-2.5 border border-[#e7e9e2] rounded-[10px] text-[13px]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1">
+                            {v.travelTimeMinLabel}
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={travelTimeMin}
+                            onChange={(e) => setTravelTimeMin(e.target.value)}
+                            className="w-full p-2.5 border border-[#e7e9e2] rounded-[10px] text-[13px]"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[12px] font-semibold mb-1">
+                          {v.fullAddress}
+                        </label>
+                        <input
+                          value={address}
+                          onChange={(e) => setAddress(e.target.value)}
+                          className="w-full p-2.5 border border-[#e7e9e2] rounded-[10px] text-[13px]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[12px] font-semibold mb-1">
+                          {v.aboutKitchen}
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={description}
+                          onChange={(e) => setDescription(e.target.value)}
+                          className="w-full p-2.5 border border-[#e7e9e2] rounded-[10px] text-[13px]"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1">
+                            {v.servingHours}
+                          </label>
+                          <input
+                            value={hours}
+                            onChange={(e) => setHours(e.target.value)}
+                            className="w-full p-2.5 border border-[#e7e9e2] rounded-[10px] text-[13px]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1">
+                            {v.priceRange}
+                          </label>
+                          <input
+                            value={priceRange}
+                            onChange={(e) => setPriceRange(e.target.value)}
+                            placeholder="₹90–₹160"
+                            className="w-full p-2.5 border border-[#e7e9e2] rounded-[10px] text-[13px]"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[12px] font-semibold mb-1">
+                          {v.todaysSpecial}
+                        </label>
+                        <input
+                          value={todaysSpecial}
+                          onChange={(e) => setTodaysSpecial(e.target.value)}
+                          className="w-full p-2.5 border border-[#e7e9e2] rounded-[10px] text-[13px]"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1">
+                            {v.googleMapsUrl}
+                          </label>
+                          <input
+                            value={googleMapsUrl}
+                            onChange={(e) => setGoogleMapsUrl(e.target.value)}
+                            className="w-full p-2.5 border border-[#e7e9e2] rounded-[10px] text-[13px]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1">
+                            {v.fssaiLicenseNo}
+                          </label>
+                          <input
+                            value={licenseNumber}
+                            onChange={(e) => setLicenseNumber(e.target.value)}
+                            className="w-full p-2.5 border border-[#e7e9e2] rounded-[10px] text-[13px]"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Food Safety Certificate / Document Upload */}
+                      <div className="p-3 rounded-[12px] border border-[#e7e9e2] bg-[#fbfcf9] flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[12px] min-w-0">
+                          <div className="font-bold text-[#202b24]">{v.foodSafetyDocLabel}</div>
+                          {foodSafetyDocName && (
+                            <div className="text-[#286647] truncate">
+                              {v.uploadedDocPrefix}: {foodSafetyDocName}
+                            </div>
+                          )}
+                        </div>
+                        <label className="px-3 py-1.5 rounded-full bg-[#e8f1e7] text-[#286647] text-[11px] font-bold cursor-pointer shrink-0">
+                          {v.uploadSafetyDoc}
+                          <input
+                            type="file"
+                            accept="image/*,.pdf"
+                            className="hidden"
+                            onChange={(e) => handleSafetyDocSelect(e.target.files?.[0])}
+                          />
+                        </label>
+                      </div>
+
+                      <label className="flex items-center gap-2 text-[13px] cursor-pointer pt-1">
+                        <input
+                          type="checkbox"
+                          checked={isCallEnabled}
+                          onChange={(e) => setIsCallEnabled(e.target.checked)}
+                          className="accent-[#286647]"
+                        />
+                        {v.allowCallButtonLabel}
+                      </label>
+
+                      <button
+                        type="submit"
+                        className="bg-[#286647] hover:bg-[#20553a] text-white px-5 py-2.5 rounded-full text-[13px] font-bold cursor-pointer w-full"
+                      >
+                        {v.saveAllShopBtn}
+                      </button>
+                    </form>
+                  </section>
+
+                  {/* Right: Full Menu Editor (with Image Upload/Edit) + Carousel Ads + Kitchen Queue */}
+                  <div className="space-y-6">
+                    <section className="bg-white border border-[#e7e9e2] rounded-[20px] p-5 space-y-3">
+                      <h2 className="font-playfair font-bold text-[22px] m-0">
+                        {v.manageMenuTitle} ({activeKhanawal.menuItems.length})
+                      </h2>
+
+                      <div className="space-y-2.5">
+                        {activeKhanawal.menuItems.map((item) => (
+                          <div
+                            key={item.id}
+                            className="p-3 rounded-[14px] border border-[#e7e9e2] bg-[#fbfcf9] space-y-2.5"
+                          >
+                            {editingDishId === item.id ? (
+                              <div className="space-y-2.5">
+                                <div className="flex items-center gap-3">
+                                  <img
+                                    src={editDishImage || item.imageUrl}
+                                    alt={editDishName}
+                                    className="w-16 h-16 rounded-[10px] object-cover border border-[#e7e9e2] shrink-0"
+                                  />
+                                  <div className="flex-1 space-y-1.5">
+                                    <label className="inline-block px-3 py-1 rounded-full bg-[#e8f1e7] text-[#286647] text-[11px] font-bold cursor-pointer">
+                                      {v.uploadNewDishImg}
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        className="hidden"
+                                        onChange={(e) =>
+                                          handleFileSelect(e.target.files?.[0], setEditDishImage)
+                                        }
+                                      />
+                                    </label>
+                                    <input
+                                      value={editDishImage}
+                                      onChange={(e) => setEditDishImage(e.target.value)}
+                                      placeholder={v.pasteDishUrl}
+                                      className="w-full p-2 border border-[#e7e9e2] rounded-[8px] text-[12px] bg-white"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                  <input
+                                    value={editDishName}
+                                    onChange={(e) => setEditDishName(e.target.value)}
+                                    placeholder={v.dishNamePlaceholder}
+                                    className="sm:col-span-2 p-2 border border-[#e7e9e2] rounded-[8px] text-[13px] bg-white"
+                                  />
+                                  <input
+                                    type="number"
+                                    value={editDishPrice}
+                                    onChange={(e) => setEditDishPrice(e.target.value)}
+                                    placeholder="₹"
+                                    className="p-2 border border-[#e7e9e2] rounded-[8px] text-[13px] bg-white"
+                                  />
+                                </div>
+
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <select
+                                    value={editDishCategory}
+                                    onChange={(e) => setEditDishCategory(e.target.value)}
+                                    className="p-2 border border-[#e7e9e2] rounded-[8px] text-[12px] bg-white"
+                                  >
+                                    <option>Thali</option>
+                                    <option>Meal</option>
+                                    <option>Rice</option>
+                                    <option>Side</option>
+                                    <option>Starter</option>
+                                    <option>Sweet</option>
+                                    <option>Comfort</option>
+                                  </select>
+                                  <label className="flex items-center gap-1.5 text-[12px] cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={editDishSpecial}
+                                      onChange={(e) => setEditDishSpecial(e.target.checked)}
+                                      className="accent-[#286647]"
+                                    />
+                                    {v.specialCheckbox}
+                                  </label>
+                                  <div className="flex gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => saveEditDish(item.id)}
+                                      className="px-3.5 py-1.5 rounded-full bg-[#286647] text-white text-[12px] font-bold cursor-pointer"
+                                    >
+                                      {v.saveChanges}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingDishId(null)}
+                                      className="px-3 py-1.5 rounded-full bg-white border border-[#e7e9e2] text-[12px] cursor-pointer"
+                                    >
+                                      {v.cancel}
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <img
+                                    src={item.imageUrl}
+                                    alt={item.name}
+                                    className="w-12 h-12 rounded-[9px] object-cover border border-[#e7e9e2] shrink-0"
+                                  />
+                                  <div className="text-[13px] min-w-0">
+                                    <div className="font-bold truncate">
+                                      {item.name}
+                                      {item.isSpecial && (
+                                        <span className="ml-1.5 text-[10px] px-2 py-0.5 rounded-full bg-[#fff7ed] text-[#c77b3d] border border-[#f2cca8]">
+                                          {v.specialBadge}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[#738078]">
+                                      ₹{item.price} · {item.category}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleDish(item.id, item.isAvailable)}
+                                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer ${
+                                      item.isAvailable
+                                        ? "bg-[#e8f1e7] text-[#286647]"
+                                        : "bg-[#fdf2f0] text-[#b9493f]"
+                                    }`}
+                                  >
+                                    {item.isAvailable ? v.available : v.paused}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditDish(item)}
+                                    className="px-2.5 py-1 rounded-full bg-white border border-[#b7cfb8] text-[#286647] text-[11px] font-bold cursor-pointer"
+                                  >
+                                    {v.edit}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteDish(item.id)}
+                                    className="px-2.5 py-1 rounded-full bg-white border border-[#e7b9b2] text-[#b9493f] text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    {v.deleteBtn}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Create New Menu Item with Image Upload */}
+                      <form
+                        onSubmit={handleAddDish}
+                        className="pt-3 border-t border-[#e7e9e2] space-y-2.5"
+                      >
+                        <div className="text-[12px] font-bold text-[#286647]">
+                          {v.createNewMenuItem}
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={newDishImage}
+                            alt="New dish preview"
+                            className="w-14 h-14 rounded-[10px] object-cover border border-[#e7e9e2] shrink-0"
+                          />
+                          <div className="flex-1 space-y-1.5">
+                            <label className="inline-block px-3 py-1 rounded-full bg-[#e8f1e7] text-[#286647] text-[11px] font-bold cursor-pointer">
+                              {v.uploadDishPhoto}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) =>
+                                  handleFileSelect(e.target.files?.[0], setNewDishImage)
+                                }
+                              />
+                            </label>
+                            <input
+                              value={newDishImage}
+                              onChange={(e) => setNewDishImage(e.target.value)}
+                              placeholder={v.pasteDishPhotoUrl}
+                              className="w-full p-2 border border-[#e7e9e2] rounded-[8px] text-[12px]"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          <input
+                            required
+                            value={newDishName}
+                            onChange={(e) => setNewDishName(e.target.value)}
+                            placeholder={v.dishNamePlaceholder}
+                            className="flex-1 min-w-[140px] p-2 border border-[#e7e9e2] rounded-[9px] text-[13px]"
+                          />
+                          <input
+                            type="number"
+                            required
+                            value={newDishPrice}
+                            onChange={(e) => setNewDishPrice(e.target.value)}
+                            placeholder="₹"
+                            className="w-20 p-2 border border-[#e7e9e2] rounded-[9px] text-[13px]"
+                          />
+                          <select
+                            value={newDishCategory}
+                            onChange={(e) => setNewDishCategory(e.target.value)}
+                            className="p-2 border border-[#e7e9e2] rounded-[9px] text-[13px] bg-white"
+                          >
+                            <option>Thali</option>
+                            <option>Meal</option>
+                            <option>Rice</option>
+                            <option>Side</option>
+                            <option>Starter</option>
+                            <option>Sweet</option>
+                            <option>Comfort</option>
+                          </select>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="flex items-center gap-2 text-[12px] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={newDishSpecial}
+                              onChange={(e) => setNewDishSpecial(e.target.checked)}
+                              className="accent-[#286647]"
+                            />
+                            {v.markAsSpecial}
+                          </label>
+                          <button
+                            type="submit"
+                            className="bg-[#286647] text-white px-4 py-2 rounded-full text-[12px] font-bold cursor-pointer"
+                          >
+                            {v.addDishBtn}
+                          </button>
+                        </div>
+                      </form>
+                    </section>
+
+                    {/* Editable Header Carousel Ads for This Shop */}
+                    <section className="bg-white border border-[#e7e9e2] rounded-[20px] p-5 space-y-3">
+                      <h2 className="font-playfair font-bold text-[22px] m-0">
+                        {v.carouselAdsTitle} ({activeKhanawal.adCampaigns?.length || 0})
+                      </h2>
+                      <p className="text-[12px] text-[#738078] m-0">{v.carouselAdsDesc}</p>
+
+                      {activeKhanawal.adCampaigns && activeKhanawal.adCampaigns.length > 0 && (
+                        <div className="space-y-2">
+                          {activeKhanawal.adCampaigns.map((ad) => (
+                            <div
+                              key={ad.id}
+                              className="p-3 rounded-[12px] border border-[#e7e9e2] bg-[#fbfcf9]"
+                            >
+                              {editingAdId === ad.id ? (
+                                <div className="space-y-2">
+                                  <input
+                                    value={editAdHeadline}
+                                    onChange={(e) => setEditAdHeadline(e.target.value)}
+                                    placeholder={v.adHeadlinePlaceholder}
+                                    className="w-full p-2 border border-[#e7e9e2] rounded-[8px] text-[13px] bg-white"
+                                  />
+                                  <div className="flex flex-wrap gap-2">
+                                    <input
+                                      value={editAdSubtext}
+                                      onChange={(e) => setEditAdSubtext(e.target.value)}
+                                      placeholder={v.adSubtextPlaceholder}
+                                      className="flex-1 min-w-[140px] p-2 border border-[#e7e9e2] rounded-[8px] text-[12px] bg-white"
+                                    />
+                                    <select
+                                      value={editAdPlanType}
+                                      onChange={(e) => setEditAdPlanType(e.target.value)}
+                                      className="p-2 border border-[#e7e9e2] rounded-[8px] text-[12px] bg-white"
+                                    >
+                                      <option value="FEATURED_DISH">{v.featuredDish}</option>
+                                      <option value="WEEKEND_SPECIAL">{v.weekendSpecial}</option>
+                                      <option value="DAILY_THALI">{v.dailyThali}</option>
+                                    </select>
+                                  </div>
+                                  <div className="flex gap-2 justify-end">
+                                    <button
+                                      type="button"
+                                      onClick={() => saveEditAd(ad.id)}
+                                      className="px-3.5 py-1.5 rounded-full bg-[#286647] text-white text-[12px] font-bold cursor-pointer"
+                                    >
+                                      {v.saveAdBtn}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingAdId(null)}
+                                      className="px-3 py-1.5 rounded-full bg-white border border-[#e7e9e2] text-[12px] cursor-pointer"
+                                    >
+                                      {v.cancel}
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="text-[13px] font-bold truncate">
+                                      {ad.headline}
+                                    </div>
+                                    <div className="text-[11px] text-[#738078] truncate">
+                                      {ad.planType} · {ad.subtext}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleAd(ad.id, ad.isActive)}
+                                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer ${
+                                        ad.isActive
+                                          ? "bg-[#e8f1e7] text-[#286647]"
+                                          : "bg-[#f3f5ef] text-[#738078]"
+                                      }`}
+                                    >
+                                      {ad.isActive ? v.active : v.paused}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => startEditAd(ad)}
+                                      className="px-2.5 py-1 rounded-full bg-white border border-[#b7cfb8] text-[#286647] text-[11px] font-bold cursor-pointer"
+                                    >
+                                      {v.edit}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteAd(ad.id)}
+                                      className="px-2.5 py-1 rounded-full bg-white border border-[#e7b9b2] text-[#b9493f] text-[11px] font-semibold cursor-pointer"
+                                    >
+                                      {v.deleteBtn}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <form onSubmit={handleCreateAd} className="space-y-2 pt-2 border-t border-[#e7e9e2]">
+                        <input
+                          required
+                          value={adHeadline}
+                          onChange={(e) => setAdHeadline(e.target.value)}
+                          placeholder={v.adHeadlinePlaceholder}
+                          className="w-full p-2 border border-[#e7e9e2] rounded-[9px] text-[13px]"
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <input
+                            value={adSubtext}
+                            onChange={(e) => setAdSubtext(e.target.value)}
+                            placeholder={v.adSubtextPlaceholder}
+                            className="flex-1 p-2 border border-[#e7e9e2] rounded-[9px] text-[13px]"
+                          />
+                          <select
+                            value={adPlanType}
+                            onChange={(e) => setAdPlanType(e.target.value)}
+                            className="p-2 border border-[#e7e9e2] rounded-[9px] text-[12px] bg-white"
+                          >
+                            <option value="FEATURED_DISH">{v.featuredDish}</option>
+                            <option value="WEEKEND_SPECIAL">{v.weekendSpecial}</option>
+                            <option value="DAILY_THALI">{v.dailyThali}</option>
+                          </select>
+                          <button
+                            type="submit"
+                            className="bg-[#286647] text-white px-4 py-2 rounded-full text-[12px] font-bold cursor-pointer"
+                          >
+                            {v.launchAdBtn}
+                          </button>
+                        </div>
+                      </form>
+                    </section>
+
+                    <section className="bg-white border border-[#e7e9e2] rounded-[20px] p-5">
+                      <h2 className="font-playfair font-bold text-[22px] mb-3">
+                        {v.dineInQueueTitle} ({activePaidOrders.length})
+                      </h2>
+                      {activePaidOrders.length === 0 ? (
+                        <p className="text-[#738078] text-[14px]">{v.noActivePaidOrders}</p>
+                      ) : (
+                        <div className="space-y-3">
+                          {activePaidOrders.map((order) => (
+                            <div
+                              key={order.id}
+                              className="p-3.5 rounded-[14px] border border-[#e7e9e2] bg-[#fbfcf9] space-y-2"
+                            >
+                              <div className="flex justify-between items-center">
+                                <div>
+                                  <b>{order.orderCode}</b> · {order.arrivalWindow}
+                                  <div className="text-[12px] text-[#738078]">
+                                    {order.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")} · ₹
+                                    {order.totalAmount}
+                                  </div>
+                                </div>
+                                <span className="px-2.5 py-1 rounded-full bg-[#e8f1e7] text-[#286647] text-[11px] font-bold">
+                                  {order.status}
+                                </span>
+                              </div>
+
+                              {order.paymentStatus === "PAID" && (
+                                <div className="flex flex-wrap gap-2 pt-1">
+                                  {(["PREPARING", "READY", "SERVED"] as const).map((stage) => (
+                                    <button
+                                      key={stage}
+                                      type="button"
+                                      disabled={order.status === stage}
+                                      onClick={() => handleOrderStage(order.id, stage)}
+                                      className={`px-3 py-1.5 rounded-[8px] text-[12px] font-bold cursor-pointer ${
+                                        order.status === stage
+                                          ? "bg-[#286647] text-white"
+                                          : "bg-white border border-[#b7cfb8] text-[#286647] hover:bg-[#f0f6ed]"
+                                      }`}
+                                    >
+                                      {v.markPrefix} {translateStage(stage)}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                </div>
+              </>
+            )
+          )}
+        </main>
+      )}
+
+      <VendorEnrollModal
+        open={enrollOpen}
+        onClose={() => setEnrollOpen(false)}
+        onEnrolled={() => loadDashboard(true)}
+      />
+    </div>
+  );
+}

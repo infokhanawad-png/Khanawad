@@ -1,0 +1,449 @@
+import { LangCode } from "./i18n";
+
+export interface VendorTranslationStrings {
+  checkingSession: string;
+  signedInAs: string;
+  signInAsVendorPrompt: string;
+  switchAccount: string;
+  ownerDashboard: string;
+  myKhanawal: string;
+  dashboardSubtitle: string;
+  viewPublicShop: string;
+  buzzer: string;
+  spoken: string;
+  onLabel: string;
+  offLabel: string;
+  spokenEnabledMsg: string;
+  noShopTitle: string;
+  noShopDesc: string;
+  createShopBtn: string;
+  shopStatus: string;
+  feeLabel: string;
+  reasonLabel: string;
+  payFeeGoLive: string;
+  incomingAlerts: string;
+  autoRefreshNote: string;
+  noPendingRequests: string;
+  newRequest: string;
+  arrival: string;
+  customer: string;
+  guest: string;
+  noteLabel: string;
+  total: string;
+  acceptRequest: string;
+  reject: string;
+  editShopTitle: string;
+  shopCoverPhoto: string;
+  uploadFromDevice: string;
+  pasteCoverUrl: string;
+  galleryMediaTitle: string;
+  uploadPhotoBtn: string;
+  makeCover: string;
+  pasteGalleryUrl: string;
+  addUrlBtn: string;
+  shopName: string;
+  phoneNumber: string;
+  cityLabel: string;
+  areaLocality: string;
+  mealType: string;
+  pureVeg: string;
+  nonVeg: string;
+  vegNonVeg: string;
+  highlightTag: string;
+  distanceKmLabel: string;
+  travelTimeMinLabel: string;
+  fullAddress: string;
+  aboutKitchen: string;
+  servingHours: string;
+  priceRange: string;
+  todaysSpecial: string;
+  googleMapsUrl: string;
+  fssaiLicenseNo: string;
+  foodSafetyDocLabel: string;
+  uploadSafetyDoc: string;
+  uploadedDocPrefix: string;
+  allowCallButtonLabel: string;
+  saveAllShopBtn: string;
+  manageMenuTitle: string;
+  uploadNewDishImg: string;
+  pasteDishUrl: string;
+  dishNamePlaceholder: string;
+  specialCheckbox: string;
+  saveChanges: string;
+  cancel: string;
+  specialBadge: string;
+  available: string;
+  paused: string;
+  edit: string;
+  deleteBtn: string;
+  createNewMenuItem: string;
+  uploadDishPhoto: string;
+  pasteDishPhotoUrl: string;
+  markAsSpecial: string;
+  addDishBtn: string;
+  carouselAdsTitle: string;
+  carouselAdsDesc: string;
+  active: string;
+  adHeadlinePlaceholder: string;
+  adSubtextPlaceholder: string;
+  featuredDish: string;
+  weekendSpecial: string;
+  dailyThali: string;
+  launchAdBtn: string;
+  saveAdBtn: string;
+  dineInQueueTitle: string;
+  noActivePaidOrders: string;
+  markPrefix: string;
+  stagePreparing: string;
+  stageReady: string;
+  stageServed: string;
+  toastAccepted: string;
+  toastRejected: string;
+  toastOrderUpdated: string;
+  toastShopSaved: string;
+  toastDishUpdated: string;
+  toastDishRemoved: string;
+  toastDishAdded: string;
+  toastAdCreated: string;
+  toastAdUpdated: string;
+  toastAdRemoved: string;
+  toastFeePaid: string;
+}
+
+export const VENDOR_TRANSLATIONS: Record<LangCode, VendorTranslationStrings> = {
+  en: {
+    checkingSession: "Checking vendor session...",
+    signedInAs: "You are currently signed in as",
+    signInAsVendorPrompt: "Sign in with a Vendor Shop Owner account below to access your shop dashboard.",
+    switchAccount: "Switch account",
+    ownerDashboard: "Owner Dashboard",
+    myKhanawal: "My Khanawal",
+    dashboardSubtitle:
+      "Edit every detail of your shop, photos, timings, menu items, carousel ads, and incoming orders.",
+    viewPublicShop: "View Public Shop Page ↗",
+    buzzer: "Buzzer",
+    spoken: "Spoken",
+    onLabel: "ON",
+    offLabel: "OFF",
+    spokenEnabledMsg: "Spoken request alerts enabled for your Khanawal.",
+    noShopTitle: "No shop linked yet",
+    noShopDesc:
+      "Create your Khanawal shop to customize your menu, upload photos, and accept dine-in requests.",
+    createShopBtn: "+ Create Your Khanawal Shop",
+    shopStatus: "Shop Status",
+    feeLabel: "Fee",
+    reasonLabel: "Reason",
+    payFeeGoLive: "Pay Platform Fee",
+    incomingAlerts: "Incoming Request Alerts",
+    autoRefreshNote: "Auto-refreshes every 5s",
+    noPendingRequests: "No pending advance requests right now.",
+    newRequest: "NEW REQUEST",
+    arrival: "Arrival",
+    customer: "Customer",
+    guest: "Guest",
+    noteLabel: "Note",
+    total: "Total",
+    acceptRequest: "✓ Accept request",
+    reject: "Reject",
+    editShopTitle: "Edit Shop Profile & Photos",
+    shopCoverPhoto: "Shop Cover Photo",
+    uploadFromDevice: "Upload from device",
+    pasteCoverUrl: "Or paste cover image URL",
+    galleryMediaTitle: "Kitchen Photos & Videos Carousel",
+    uploadPhotoBtn: "+ Upload Photos",
+    makeCover: "Cover",
+    pasteGalleryUrl: "Paste photo or video (.mp4) URL for carousel",
+    addUrlBtn: "Add URL",
+    shopName: "Shop Name",
+    phoneNumber: "Phone Number",
+    cityLabel: "City",
+    areaLocality: "Area / Locality",
+    mealType: "Meal Type",
+    pureVeg: "Pure Veg",
+    nonVeg: "Non-Veg",
+    vegNonVeg: "Veg & Non-Veg",
+    highlightTag: "Highlight Tag",
+    distanceKmLabel: "Distance (km)",
+    travelTimeMinLabel: "Travel Time (min)",
+    fullAddress: "Full Street Address",
+    aboutKitchen: "About Your Kitchen",
+    servingHours: "Serving Hours",
+    priceRange: "Typical Price Range",
+    todaysSpecial: "Today’s Special",
+    googleMapsUrl: "Google Maps URL",
+    fssaiLicenseNo: "FSSAI / License No.",
+    foodSafetyDocLabel: "Food Safety Document (FSSAI / Kitchen Proof)",
+    uploadSafetyDoc: "Upload Document / Photo",
+    uploadedDocPrefix: "Uploaded",
+    allowCallButtonLabel: "Show direct “Call for advance order” button on shop page",
+    saveAllShopBtn: "Save All Shop Details & Photos",
+    manageMenuTitle: "Manage Menu & Dish Images",
+    uploadNewDishImg: "Upload New Dish Image",
+    pasteDishUrl: "Or paste dish image URL",
+    dishNamePlaceholder: "Dish name",
+    specialCheckbox: "Today’s Special",
+    saveChanges: "Save Changes",
+    cancel: "Cancel",
+    specialBadge: "★ Special",
+    available: "Available",
+    paused: "Paused",
+    edit: "Edit",
+    deleteBtn: "Delete",
+    createNewMenuItem: "+ Create New Menu Item",
+    uploadDishPhoto: "Upload Dish Photo",
+    pasteDishPhotoUrl: "Or paste dish photo URL",
+    markAsSpecial: "Mark as Today’s Special",
+    addDishBtn: "Add Dish to Menu",
+    carouselAdsTitle: "Header Carousel Advertisements",
+    carouselAdsDesc: "Create and edit spotlight banners that appear in the homepage carousel.",
+    active: "Active",
+    adHeadlinePlaceholder: "Ad headline (e.g. Hot Sunday Special Thali at ₹150)",
+    adSubtextPlaceholder: "Subtext / location",
+    featuredDish: "Featured Dish",
+    weekendSpecial: "Weekend Special",
+    dailyThali: "Daily Thali",
+    launchAdBtn: "+ Launch Ad",
+    saveAdBtn: "Save Ad",
+    dineInQueueTitle: "Active Dine-In Queue",
+    noActivePaidOrders: "No active accepted/paid orders.",
+    markPrefix: "Mark",
+    stagePreparing: "PREPARING",
+    stageReady: "READY",
+    stageServed: "SERVED",
+    toastAccepted: "Request accepted! Customer can now complete payment.",
+    toastRejected: "Request rejected. Customer notified with no charge.",
+    toastOrderUpdated: "Order updated to",
+    toastShopSaved: "All shop profile details & photos saved!",
+    toastDishUpdated: "Menu item name, price, category & photo updated!",
+    toastDishRemoved: "Menu item removed.",
+    toastDishAdded: "New dish with photo added to your shop menu!",
+    toastAdCreated: "Carousel advertisement created for your shop!",
+    toastAdUpdated: "Carousel advertisement updated!",
+    toastAdRemoved: "Advertisement removed.",
+    toastFeePaid: "Platform fee paid! Your shop listing is now LIVE.",
+  },
+  mr: {
+    checkingSession: "विक्रेता सत्र तपासत आहे...",
+    signedInAs: "तुम्ही सध्या या खात्यातून लॉग इन आहात:",
+    signInAsVendorPrompt:
+      "तुमच्या खानावळीचे डॅशबोर्ड उघडण्यासाठी खाली विक्रेता (Vendor) खात्याने लॉग इन करा.",
+    switchAccount: "खाते बदला",
+    ownerDashboard: "मालक डॅशबोर्ड",
+    myKhanawal: "माझी खानावळ",
+    dashboardSubtitle:
+      "तुमच्या दुकानाची सर्व माहिती, फोटो, वेळा, मेनू, कॅरोसेल जाहिराती आणि ऑर्डर्स येथून संपादित करा.",
+    viewPublicShop: "पब्लिक शॉप पेज पहा ↗",
+    buzzer: "बझर",
+    spoken: "आवाज अलर्ट",
+    onLabel: "चालू",
+    offLabel: "बंद",
+    spokenEnabledMsg: "तुमच्या खानावळीसाठी बोलके ऑर्डर अलर्ट सुरू केले आहेत.",
+    noShopTitle: "अद्याप कोणतेही दुकान जोडलेले नाही",
+    noShopDesc:
+      "मेनू सानुकूलित करण्यासाठी, फोटो अपलोड करण्यासाठी आणि ऑर्डर स्वीकारण्यासाठी तुमची खानावळ तयार करा.",
+    createShopBtn: "+ तुमची खानावळ तयार करा",
+    shopStatus: "दुकानाची स्थिती",
+    feeLabel: "शुल्क",
+    reasonLabel: "कारण",
+    payFeeGoLive: "प्लॅटफॉर्म शुल्क भरा आणि लाईव्ह करा",
+    incomingAlerts: "नवीन ऑर्डर विनंत्या",
+    autoRefreshNote: "दर ५ सेकंदांनी आपोआप रिफ्रेश",
+    noPendingRequests: "सध्या कोणतीही प्रलंबित आगाऊ विनंती नाही.",
+    newRequest: "नवीन विनंती",
+    arrival: "आगमनाची वेळ",
+    customer: "ग्राहक",
+    guest: "अतिथी",
+    noteLabel: "सूचना",
+    total: "एकूण",
+    acceptRequest: "✓ विनंती स्वीकारा",
+    reject: "नाकारा",
+    editShopTitle: "दुकानाची माहिती आणि फोटो संपादित करा",
+    shopCoverPhoto: "दुकानाचा कव्हर फोटो",
+    uploadFromDevice: "डिव्हाइसवरून अपलोड करा",
+    pasteCoverUrl: "किंवा कव्हर फोटो URL पेस्ट करा",
+    galleryMediaTitle: "स्वयंपाकघर फोटो व व्हिडिओ कॅरोसेल",
+    uploadPhotoBtn: "+ फोटो अपलोड करा",
+    makeCover: "कव्हर करा",
+    pasteGalleryUrl: "फोटो किंवा व्हिडिओ (.mp4) URL पेस्ट करा",
+    addUrlBtn: "URL जोडा",
+    shopName: "दुकानाचे नाव",
+    phoneNumber: "फोन नंबर",
+    cityLabel: "शहर",
+    areaLocality: "परिसर / भाग",
+    mealType: "जेवणाचा प्रकार",
+    pureVeg: "शुद्ध शाकाहारी",
+    nonVeg: "मांसाहारी",
+    vegNonVeg: "शाकाहारी व मांसाहारी",
+    highlightTag: "विशेष टॅग",
+    distanceKmLabel: "अंतर (किमी)",
+    travelTimeMinLabel: "प्रवास वेळ (मिनिटे)",
+    fullAddress: "संपूर्ण पत्ता",
+    aboutKitchen: "खानावळीबद्दल माहिती",
+    servingHours: "जेवणाच्या वेळा",
+    priceRange: "अंदाजे किंमत श्रेणी",
+    todaysSpecial: "आजचा खास पदार्थ",
+    googleMapsUrl: "Google Maps लिंक",
+    fssaiLicenseNo: "FSSAI / परवाना क्रमांक",
+    foodSafetyDocLabel: "अन्न सुरक्षा कागदपत्र (FSSAI / प्रमाणपत्र)",
+    uploadSafetyDoc: "कागदपत्र / फोटो अपलोड करा",
+    uploadedDocPrefix: "अपलोड केले",
+    allowCallButtonLabel: "शॉप पेजवर थेट “Call for advance order” बटण दाखवा",
+    saveAllShopBtn: "सर्व माहिती व फोटो जतन करा",
+    manageMenuTitle: "मेनू आणि पदार्थांचे फोटो व्यवस्थापित करा",
+    uploadNewDishImg: "नवीन पदार्थाचा फोटो अपलोड करा",
+    pasteDishUrl: "किंवा पदार्थाचा फोटो URL पेस्ट करा",
+    dishNamePlaceholder: "पदार्थाचे नाव",
+    specialCheckbox: "आजचा खास पदार्थ",
+    saveChanges: "बदल जतन करा",
+    cancel: "रद्द करा",
+    specialBadge: "★ खास",
+    available: "उपलब्ध",
+    paused: "थांबवलेले",
+    edit: "संपादित करा",
+    deleteBtn: "हटवा",
+    createNewMenuItem: "+ नवीन पदार्थ मेन्यूमध्ये जोडा",
+    uploadDishPhoto: "पदार्थाचा फोटो अपलोड करा",
+    pasteDishPhotoUrl: "किंवा फोटो URL पेस्ट करा",
+    markAsSpecial: "आजचा खास पदार्थ म्हणून चिन्हांकित करा",
+    addDishBtn: "मेनूमध्ये पदार्थ जोडा",
+    carouselAdsTitle: "हेडर कॅरोसेल जाहिराती",
+    carouselAdsDesc: "मुख्यपृष्ठावरील कॅरोसेलमध्ये दिसणाऱ्या जाहिराती तयार करा किंवा बदला.",
+    active: "सक्रिय",
+    adHeadlinePlaceholder: "जाहिरातीचे शीर्षक (उदा. रविवार स्पेशल थाळी ₹150)",
+    adSubtextPlaceholder: "उपमजकूर / ठिकाण",
+    featuredDish: "विशेष पदार्थ",
+    weekendSpecial: "वीकेंड स्पेशल",
+    dailyThali: "दररोजची थाळी",
+    launchAdBtn: "+ जाहिरात सुरू करा",
+    saveAdBtn: "जाहिरात जतन करा",
+    dineInQueueTitle: "सक्रिय डायन-इन ऑर्डर्स",
+    noActivePaidOrders: "सध्या कोणत्याही सक्रिय/पैसे भरलेल्या ऑर्डर्स नाहीत.",
+    markPrefix: "स्थिती:",
+    stagePreparing: "तयार होत आहे",
+    stageReady: "तयार आहे",
+    stageServed: "वाढले",
+    toastAccepted: "विनंती स्वीकारली! ग्राहक आता पेमेंट करू शकतो.",
+    toastRejected: "विनंती नाकारली. ग्राहकाला कोणतेही शुल्क नाही.",
+    toastOrderUpdated: "ऑर्डर स्थिती बदलली:",
+    toastShopSaved: "दुकानाची सर्व माहिती व फोटो जतन झाले!",
+    toastDishUpdated: "पदार्थाचे नाव, किंमत, प्रकार आणि फोटो अद्यतनित झाले!",
+    toastDishRemoved: "मेनूतील पदार्थ काढला.",
+    toastDishAdded: "फोटोसह नवीन पदार्थ मेनूमध्ये जोडला!",
+    toastAdCreated: "कॅरोसेल जाहिरात तयार झाली!",
+    toastAdUpdated: "कॅरोसेल जाहिरात अद्यतनित झाली!",
+    toastAdRemoved: "जाहिरात काढली.",
+    toastFeePaid: "प्लॅटफॉर्म शुल्क भरले! तुमचे दुकान आता LIVE आहे.",
+  },
+  hi: {
+    checkingSession: "वेंडर सेशन की जांच हो रही है...",
+    signedInAs: "आप अभी इस अकाउंट से लॉग इन हैं:",
+    signInAsVendorPrompt:
+      "अपना शॉप डैशबोर्ड खोलने के लिए नीचे वेंडर (दुकान मालिक) अकाउंट से लॉग इन करें।",
+    switchAccount: "अकाउंट बदलें",
+    ownerDashboard: "ओनर डैशबोर्ड",
+    myKhanawal: "मेरी खानावळ",
+    dashboardSubtitle:
+      "अपनी दुकान की हर जानकारी, फोटो, समय, मेन्यू, कैरोसेल विज्ञापन और ऑर्डर यहाँ से संपादित करें।",
+    viewPublicShop: "पब्लिक शॉप पेज देखें ↗",
+    buzzer: "बज़र",
+    spoken: "वॉइस अलर्ट",
+    onLabel: "चालू",
+    offLabel: "बंद",
+    spokenEnabledMsg: "आपकी खानावळ के लिए बोलकर ऑर्डर अलर्ट चालू कर दिए गए हैं।",
+    noShopTitle: "अभी कोई दुकान लिंक नहीं है",
+    noShopDesc:
+      "मेन्यू सेट करने, फोटो अपलोड करने और डाइन-इन अनुरोध स्वीकार करने के लिए अपनी खानावळ बनाएं।",
+    createShopBtn: "+ अपनी खानावळ बनाएं",
+    shopStatus: "दुकान की स्थिति",
+    feeLabel: "शुल्क",
+    reasonLabel: "कारण",
+    payFeeGoLive: "प्लेटफॉर्म शुल्क भरें और लाइव करें",
+    incomingAlerts: "आने वाले ऑर्डर अनुरोध",
+    autoRefreshNote: "हर 5 सेकंड में ऑटो-रिफ्रेश",
+    noPendingRequests: "अभी कोई लंबित एडवांस अनुरोध नहीं है।",
+    newRequest: "नया अनुरोध",
+    arrival: "आने का समय",
+    customer: "ग्राहक",
+    guest: "अतिथि",
+    noteLabel: "नोट",
+    total: "कुल",
+    acceptRequest: "✓ अनुरोध स्वीकार करें",
+    reject: "अस्वीकार करें",
+    editShopTitle: "दुकान प्रोफ़ाइल और फ़ोटो संपादित करें",
+    shopCoverPhoto: "दुकान का कवर फ़ोटो",
+    uploadFromDevice: "डिवाइस से अपलोड करें",
+    pasteCoverUrl: "या कवर इमेज URL पेस्ट करें",
+    galleryMediaTitle: "किचन फ़ोटो और वीडियो कैरोसेल",
+    uploadPhotoBtn: "+ फ़ोटो अपलोड करें",
+    makeCover: "कवर बनाएं",
+    pasteGalleryUrl: "कैरोसेल के लिए फ़ोटो या वीडियो (.mp4) URL पेस्ट करें",
+    addUrlBtn: "URL जोड़ें",
+    shopName: "दुकान का नाम",
+    phoneNumber: "फ़ोन नंबर",
+    cityLabel: "शहर",
+    areaLocality: "इलाका / क्षेत्र",
+    mealType: "भोजन का प्रकार",
+    pureVeg: "शुद्ध शाकाहारी",
+    nonVeg: "मांसाहारी",
+    vegNonVeg: "शाकाहारी और मांसाहारी",
+    highlightTag: "हाइलाइट टैग",
+    distanceKmLabel: "दूरी (किमी)",
+    travelTimeMinLabel: "यात्रा समय (मिनट)",
+    fullAddress: "पूरा पता",
+    aboutKitchen: "आपकी रसोई के बारे में",
+    servingHours: "परोसने का समय",
+    priceRange: "अनुमानित कीमत सीमा",
+    todaysSpecial: "आज का स्पेशल",
+    googleMapsUrl: "Google Maps लिंक",
+    fssaiLicenseNo: "FSSAI / लाइसेंस नंबर",
+    foodSafetyDocLabel: "फ़ूड सेफ्टी दस्तावेज़ (FSSAI / प्रमाणपत्र)",
+    uploadSafetyDoc: "दस्तावेज़ / फ़ोटो अपलोड करें",
+    uploadedDocPrefix: "अपलोड किया गया",
+    allowCallButtonLabel: "शॉप पेज पर सीधा “Call for advance order” बटन दिखाएं",
+    saveAllShopBtn: "दुकान की सभी जानकारी और फ़ोटो सहेजें",
+    manageMenuTitle: "मेन्यू और डिश फ़ोटो प्रबंधित करें",
+    uploadNewDishImg: "नई डिश की फ़ोटो अपलोड करें",
+    pasteDishUrl: "या डिश फ़ोटो URL पेस्ट करें",
+    dishNamePlaceholder: "डिश का नाम",
+    specialCheckbox: "आज का स्पेशल",
+    saveChanges: "बदलाव सहेजें",
+    cancel: "रद्द करें",
+    specialBadge: "★ स्पेशल",
+    available: "उपलब्ध",
+    paused: "रुका हुआ",
+    edit: "संपादित करें",
+    deleteBtn: "हटाएं",
+    createNewMenuItem: "+ नया मेन्यू आइटम जोड़ें",
+    uploadDishPhoto: "डिश फ़ोटो अपलोड करें",
+    pasteDishPhotoUrl: "या डिश फ़ोटो URL पेस्ट करें",
+    markAsSpecial: "आज के स्पेशल के रूप में चिह्नित करें",
+    addDishBtn: "मेन्यू में डिश जोड़ें",
+    carouselAdsTitle: "हेडर कैरोसेल विज्ञापन",
+    carouselAdsDesc: "होमपेज कैरोसेल में दिखने वाले स्पॉटलाइट बैनर बनाएं और संपादित करें।",
+    active: "सक्रिय",
+    adHeadlinePlaceholder: "विज्ञापन शीर्षक (जैसे रविवार स्पेशल थाली ₹150)",
+    adSubtextPlaceholder: "सबटेक्स्ट / स्थान",
+    featuredDish: "प्रमुख डिश",
+    weekendSpecial: "वीकेंड स्पेशल",
+    dailyThali: "रोज़ाना थाली",
+    launchAdBtn: "+ विज्ञापन शुरू करें",
+    saveAdBtn: "विज्ञापन सहेजें",
+    dineInQueueTitle: "सक्रिय डाइन-इन कतार",
+    noActivePaidOrders: "कोई सक्रिय स्वीकृत/भुगतान किया गया ऑर्डर नहीं है।",
+    markPrefix: "स्थिति:",
+    stagePreparing: "तैयार हो रहा है",
+    stageReady: "तैयार है",
+    stageServed: "परोसा गया",
+    toastAccepted: "अनुरोध स्वीकार! ग्राहक अब भुगतान पूरा कर सकता है।",
+    toastRejected: "अनुरोध अस्वीकार। ग्राहक से कोई शुल्क नहीं लिया गया।",
+    toastOrderUpdated: "ऑर्डर की स्थिति अपडेट:",
+    toastShopSaved: "दुकान की सभी जानकारी और फ़ोटो सहेजे गए!",
+    toastDishUpdated: "डिश का नाम, कीमत, श्रेणी और फ़ोटो अपडेट हो गए!",
+    toastDishRemoved: "मेन्यू आइटम हटाया गया।",
+    toastDishAdded: "फ़ोटो के साथ नई डिश आपके मेन्यू में जोड़ी गई!",
+    toastAdCreated: "आपकी दुकान के लिए कैरोसेल विज्ञापन बनाया गया!",
+    toastAdUpdated: "कैरोसेल विज्ञापन अपडेट हो गया!",
+    toastAdRemoved: "विज्ञापन हटाया गया।",
+    toastFeePaid: "प्लेटफॉर्म शुल्क भरा गया! आपकी दुकान अब LIVE है।",
+  },
+};
